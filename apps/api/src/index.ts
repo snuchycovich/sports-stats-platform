@@ -1,3 +1,4 @@
+export { AppModule, HealthIndicator, HealthService } from "./app";
 export { createDrizzlePlayStore } from "./persistence/drizzle-play-store";
 export type {
   AppendPlayCommand,
