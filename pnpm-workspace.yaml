@@ -1,6 +1,9 @@
 packages:
   - "apps/*"
   - "packages/*"
+overrides:
+  # GHSA-ghv9-86vm-4v8m, via eslint; 8.x is outside eslint's ^7 range
+  cross-spawn: ^7.1.2
 allowBuilds:
   esbuild: false
   lefthook: false
