@@ -4,7 +4,7 @@
 
 This document describes the selected direction; no application code exists yet. The system will start as a TypeScript monorepo and modular monolith with pragmatic Clean Architecture boundaries. Domain and application code remain independent of React, NestJS, network transport, and persistence.
 
-NestJS is the accepted server framework because its modules and dependency injection fit the planned boundaries. The ORM is open. Prisma and Drizzle are candidates, not decisions.
+NestJS is the accepted server framework because its modules and dependency injection fit the planned boundaries. PostgreSQL is accessed with Drizzle ORM and node-postgres, with generated SQL migrations; see [ADR-004](../adr/ADR-004-postgresql-access.md).
 
 ```mermaid
 flowchart LR
