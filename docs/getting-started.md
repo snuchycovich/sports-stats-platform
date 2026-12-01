@@ -9,7 +9,7 @@ Build one vertical proof: prepare a game, record a small rush/pass subset rapidl
 1. Select one concrete demonstration ruleset and statistical policy for the supported rush/pass examples. Label both as prototype profiles, not official coverage. Decided in the [prototype football profile](technical/prototype-football-profile.md).
 2. Define the minimum reference game: teams, roster, starting context, supported observations, one correction, and independently reviewed expected totals.
 3. Choose runtime schemas for the slice. NestJS is the accepted server framework.
-4. Choose the PostgreSQL access approach after a small spike proves transactions, migrations, JSONB mapping, and optimistic updates. The ORM is not otherwise blocking product documentation.
+4. Choose the PostgreSQL access approach after a small spike proves transactions, migrations, JSONB mapping, and optimistic updates. The ORM is not otherwise blocking product documentation. Decided in [ADR-004](adr/ADR-004-postgresql-access.md): Drizzle ORM with node-postgres.
 
 Authentication, hosting, SSE, season aggregation, voice, video, native applications, complete rules, and simultaneous operators can wait unless the demonstration environment requires a minimal substitute.
 
