@@ -37,6 +37,8 @@ Use root pnpm scripts and run the smallest relevant set.
 
 - Each TDD step: `pnpm --filter <package> typecheck` and the matching test project (`pnpm test:unit` for packages, `pnpm test:api` for the API, `pnpm test:e2e` for the web app).
 - Before handing over an issue: also `pnpm lint`, `pnpm format:check`, `pnpm check:boundaries`, and `pnpm knip`.
+- Applications bundle the workspace packages together with those packages' own dependencies (Vite for `apps/web`, tsdown for `apps/api`); only an app's declared dependencies stay external. `packages/*` export their TypeScript source and are never built on their own, so keep `moduleResolution: "Bundler"` and extensionless imports.
+- Any change to a build must pass the API smoke test (build, start `dist/main.js`, `GET /health` returns 200), locally and in the CI `build` job.
 
 ## Domain conventions (`packages/domain`)
 

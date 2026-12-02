@@ -1,0 +1,76 @@
+import type { Server } from "node:http";
+import { Inject, Injectable } from "@nestjs/common";
+import type {
+  BeforeApplicationShutdown,
+  INestApplication,
+  LogLevel as NestLogLevel,
+  OnApplicationShutdown,
+  Type,
+} from "@nestjs/common";
+import { HttpAdapterHost, NestFactory } from "@nestjs/core";
+import type { ContractIssue } from "@stats/contracts";
+import { AppModule } from "./app";
+import { loadConfig } from "./config/config";
+import type { ApiConfig } from "./config/config";
+
+/** Result of starting the API: a listening app, or the configuration issues that prevented it. */
+export type BootstrapResult =
+  | { readonly ok: true; readonly app: INestApplication; readonly url: string }
+  | { readonly ok: false; readonly issues: readonly ContractIssue[] };
+
+const SHUTDOWN_TIMEOUT_MS = Symbol("SHUTDOWN_TIMEOUT_MS");
+
+const NEST_LOG_LEVELS: Readonly<Record<ApiConfig["logLevel"], readonly NestLogLevel[]>> = {
+  fatal: ["fatal"],
+  error: ["fatal", "error"],
+  warn: ["fatal", "error", "warn"],
+  info: ["fatal", "error", "warn", "log"],
+  debug: ["fatal", "error", "warn", "log", "debug"],
+  trace: ["fatal", "error", "warn", "log", "debug", "verbose"],
+};
+
+/**
+ * Lets in-flight requests finish when the app closes, then force-closes the connections still
+ * open after the shutdown timeout.
+ */
+@Injectable()
+class GracefulShutdown implements BeforeApplicationShutdown, OnApplicationShutdown {
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private readonly adapterHost: HttpAdapterHost,
+    @Inject(SHUTDOWN_TIMEOUT_MS) private readonly shutdownTimeoutMs: number,
+  ) {}
+
+  beforeApplicationShutdown(): void {
+    const server: Server = this.adapterHost.httpAdapter.getHttpServer();
+    this.timer = setTimeout(() => server.closeAllConnections(), this.shutdownTimeoutMs);
+    this.timer.unref();
+  }
+
+  onApplicationShutdown(): void {
+    clearTimeout(this.timer);
+  }
+}
+
+/** Starts the API from the given environment variables; it never reads `process.env` itself. */
+export const bootstrap = async (
+  env: Record<string, string | undefined>,
+  rootModule: Type<unknown> = AppModule,
+): Promise<BootstrapResult> => {
+  const config = loadConfig(env);
+  if (!config.ok) {
+    return { ok: false, issues: config.issues };
+  }
+  const { host, port, logLevel, shutdownTimeoutMs } = config.value;
+  const app = await NestFactory.create(
+    {
+      module: class BootstrapModule {},
+      imports: [rootModule],
+      providers: [{ provide: SHUTDOWN_TIMEOUT_MS, useValue: shutdownTimeoutMs }, GracefulShutdown],
+    },
+    { logger: [...NEST_LOG_LEVELS[logLevel]] },
+  );
+  await app.listen(port, host);
+  return { ok: true, app, url: `http://${host}:${port}` };
+};

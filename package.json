@@ -16,6 +16,7 @@
     "audit:deps": "pnpm audit --audit-level=high",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:quality": "node scripts/check-quality.mjs",
+    "smoke:api": "node scripts/smoke-api.mjs",
     "prepare": "lefthook install"
   },
   "devDependencies": {

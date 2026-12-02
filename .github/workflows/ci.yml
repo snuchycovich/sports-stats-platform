@@ -42,11 +42,28 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      # Same major version as compose.yaml
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: stats
+          POSTGRES_PASSWORD: stats
+          POSTGRES_DB: stats_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stats -d stats_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - name: Run unit and integration tests
         run: pnpm test
+        env:
+          DATABASE_URL: postgres://stats:stats@localhost:5432/stats_test
 
   e2e:
     name: e2e
@@ -81,6 +98,8 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build all workspaces
         run: pnpm build
+      - name: Smoke test the API build
+        run: pnpm smoke:api
 
   audit:
     name: audit

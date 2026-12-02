@@ -1,0 +1,19 @@
+# Local PostgreSQL for integration tests:
+#   docker compose up -d --wait
+#   DATABASE_URL=postgres://stats:stats@localhost:5432/stats_test pnpm test:api
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: stats
+      POSTGRES_PASSWORD: stats
+      POSTGRES_DB: stats_test
+    ports:
+      - "127.0.0.1:5432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stats -d stats_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
