@@ -98,6 +98,8 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build all workspaces
         run: pnpm build
+      - name: Smoke test the API build
+        run: pnpm smoke:api
 
   audit:
     name: audit
