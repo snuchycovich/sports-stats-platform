@@ -10,7 +10,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsdown",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate"
@@ -31,6 +31,7 @@
     "@stats/test-fixtures": "workspace:*",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
-    "drizzle-kit": "0.31.11"
+    "drizzle-kit": "0.31.11",
+    "tsdown": "^0.23.7"
   }
 }

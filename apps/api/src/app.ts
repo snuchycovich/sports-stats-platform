@@ -1,12 +1,6 @@
-import { Injectable, Module } from "@nestjs/common";
+import { Module } from "@nestjs/common";
+import { ErrorFormatModule } from "./errors/error-format";
+import { HealthModule } from "./health/health";
 
-@Injectable()
-export class HealthIndicator {}
-
-@Injectable()
-export class HealthService {
-  constructor(readonly indicator: HealthIndicator) {}
-}
-
-@Module({ providers: [HealthIndicator, HealthService] })
+@Module({ imports: [ErrorFormatModule, HealthModule] })
 export class AppModule {}

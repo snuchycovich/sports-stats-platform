@@ -4,6 +4,12 @@ import { toContractIssues, toContractResult } from "./contract-result";
 import type { ContractResult } from "./contract-result";
 import { playObservationSchema } from "./play-observation";
 
+/**
+ * Play payload versions that `parsePlayRevision` accepts.
+ * See docs/technical/domain-model.md, "Ordered log and revisions".
+ */
+export const SUPPORTED_PAYLOAD_VERSIONS: readonly PlayRevision["payloadVersion"][] = [1];
+
 const envelopeHeaderSchema = z.looseObject({ payloadVersion: z.unknown().optional() });
 
 const playRevisionV1Schema = z.strictObject({
