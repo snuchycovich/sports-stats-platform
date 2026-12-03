@@ -1,6 +1,7 @@
 import type { Down } from "@stats/domain";
 
 type Labels = {
+  readonly appName: string;
   readonly liveCapture: string;
   readonly teams: string;
   readonly situation: string;
@@ -23,6 +24,7 @@ type Labels = {
 
 /** Every text displayed by the web app, in English. */
 export const labels: Labels = {
+  appName: "Statika",
   liveCapture: "Live capture",
   teams: "Teams",
   situation: "Situation",
