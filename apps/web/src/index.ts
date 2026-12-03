@@ -1,2 +1,2 @@
-export { createInMemoryCaptureService } from "./live-capture/capture-service";
-export type { CaptureService } from "./live-capture/capture-service";
+export { LiveCaptureScreen, createInMemoryCaptureService } from "./features/live-capture";
+export type { CaptureService } from "./features/live-capture";
