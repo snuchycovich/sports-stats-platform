@@ -8,7 +8,7 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           include: ["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, "**/*.int.test.ts"],
+          exclude: [...configDefaults.exclude, "**/*.int.test.ts", "apps/web/**"],
           typecheck: {
             enabled: true,
             include: ["packages/*/src/**/*.test.ts"],
@@ -21,6 +21,15 @@ export default defineConfig({
           name: "api",
           environment: "node",
           include: ["apps/api/src/**/*.int.test.ts"],
+        },
+      },
+      {
+        // Component tests. CSS imports resolve to empty modules (Vitest's default `css` option),
+        // so styles.css and Tailwind never run here; the e2e tests cover the built CSS.
+        test: {
+          name: "web",
+          environment: "jsdom",
+          include: ["apps/web/src/**/*.test.tsx"],
         },
       },
     ],

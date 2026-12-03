@@ -5,7 +5,7 @@
       "entry": ["scripts/*.mjs"]
     },
     "apps/*": {
-      "project": ["src/**/*.{ts,tsx}"]
+      "project": ["src/**/*.{ts,tsx,css}"]
     },
     "packages/*": {
       "project": ["src/**/*.{ts,tsx}"]
