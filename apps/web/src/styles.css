@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+/* Design tokens: each one becomes utilities such as bg-possession, text-provisional, or min-h-touch. */
+@theme {
+  /* Team in possession of the ball. */
+  --color-possession: oklch(59.6% 0.145 163.225);
+  /* Results that are provisional until capture is closed and reviewed. */
+  --color-provisional: oklch(66.6% 0.179 58.318);
+  /* Validation and command errors. */
+  --color-error: oklch(57.7% 0.245 27.325);
+  /* Minimum size of a touch target for capture controls. */
+  --spacing-touch: 3rem;
+}

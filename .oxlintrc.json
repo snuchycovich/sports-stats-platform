@@ -68,7 +68,28 @@
       },
       "rules": {
         "react/rules-of-hooks": "error",
-        "react/exhaustive-deps": "warn"
+        "react/exhaustive-deps": "warn",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@stats/test-fixtures",
+                "message": "Only apps/web/src/game-package/seed-game-package-source.ts and tests may use the fixtures (until ISSUE-027)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/game-package/seed-game-package-source.ts",
+        "apps/web/**/*.test.ts",
+        "apps/web/**/*.test.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
       }
     },
     {
