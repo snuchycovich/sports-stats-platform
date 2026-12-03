@@ -10,6 +10,5 @@
     "packages/*": {
       "project": ["src/**/*.{ts,tsx}"]
     }
-  },
-  "ignoreDependencies": ["@stats/.*"]
+  }
 }

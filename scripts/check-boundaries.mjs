@@ -27,6 +27,8 @@ const cases = [
   { workspace: "packages/contracts", source: 'import "@stats/api";', reject: "@stats/api" },
   { workspace: "packages/test-fixtures", source: 'import "@stats/web";', reject: "@stats/web" },
   { workspace: "apps/web", source: SHARED_IMPORTS },
+  // Only through the seed game package source until ISSUE-027; lint restricts the importing file.
+  { workspace: "apps/web", source: 'import "@stats/test-fixtures";' },
   { workspace: "apps/api", source: SHARED_IMPORTS },
   {
     workspace: "packages/test-fixtures",
