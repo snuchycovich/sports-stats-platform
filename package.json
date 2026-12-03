@@ -7,7 +7,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:api": "vitest run --project api",
-    "test:web": "vitest run --project web --passWithNoTests",
+    "test:web": "vitest run --project web",
     "test:e2e": "pnpm --filter @stats/web test:e2e",
     "lint": "oxlint",
     "format": "oxfmt",
