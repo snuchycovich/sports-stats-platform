@@ -1,7 +1,6 @@
 import type { Down } from "@stats/domain";
 
 type Labels = {
-  readonly appName: string;
   readonly liveCapture: string;
   readonly teams: string;
   readonly situation: string;
@@ -22,9 +21,8 @@ type Labels = {
   readonly gameUnavailable: string;
 };
 
-/** Every text displayed by the web app, in English. */
+/** Live Capture labels in English. */
 export const labels: Labels = {
-  appName: "Statika",
   liveCapture: "Live capture",
   teams: "Teams",
   situation: "Situation",
@@ -42,4 +40,45 @@ export const labels: Labels = {
   technicalDetails: "Technical details",
   gameNotFound: "Game not found",
   gameUnavailable: "The game could not be loaded. Check the connection and try again.",
+};
+
+export const rushLabels = {
+  rush: "Rush",
+  carrier: "Ball carrier",
+  noCarrier: "Select a player",
+  jersey: "Unresolved jersey number",
+  yards: "Rushing yards",
+  kneelDown: "Kneel-down",
+  save: "Save play",
+  saveFailed: "Play could not be saved. Try again.",
+  refreshFailed: "Play saved, but the latest situation and recent plays could not be loaded.",
+  recentPlays: "Recent plays",
+  carrierRequired: "Select a ball carrier or enter a jersey number.",
+  yardsRequired: "Enter the rushing yards.",
+  wholeNumber: "Enter a whole number.",
+  jerseyRange: "Enter a jersey number of zero or greater.",
+  yardsRange: (limit: number) => `Enter yards from ${-limit} to ${limit}.`,
+  player: (jersey: number, name?: string) =>
+    name === undefined ? `#${jersey}` : `#${jersey} ${name}`,
+  playSummary: (kind: string, yards: number) => `${kind} · ${yards} yards`,
+};
+
+export const passLabels = {
+  pass: "Pass",
+  outcome: "Pass outcome",
+  complete: "Complete",
+  incomplete: "Incomplete",
+  passer: "Passer",
+  receiver: "Receiver",
+  target: "Target (optional)",
+  noPlayer: "Select a player",
+  noTarget: "No target",
+  yards: "Passing yards",
+  spike: "Spike",
+  passerRequired: "Select the passer.",
+  receiverRequired: "Select the receiver.",
+  yardsRequired: "Enter the passing yards.",
+  completeSummary: (yards: number) => `Pass complete · ${yards} yards`,
+  incompleteSummary: "Pass incomplete",
+  spikeSummary: "Spike",
 };

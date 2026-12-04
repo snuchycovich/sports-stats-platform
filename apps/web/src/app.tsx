@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router";
-import { SEED_GAME_ID, createSeedGamePackageSource, loadGame } from "./game-package/load-game";
-import type { GamePackageSource, LoadedGame } from "./game-package/load-game";
-import { labels } from "./i18n/labels";
-import { LiveCaptureScreen } from "./live-capture/LiveCaptureScreen";
+import {
+  LiveCaptureScreen,
+  SEED_GAME_ID,
+  createInMemoryCaptureService,
+  createSeedGamePackageSource,
+  loadGame,
+} from "./features/live-capture";
+import type { CaptureService, GamePackageSource, LoadedGame } from "./features/live-capture";
+import { labels } from "./shared/i18n/labels";
 
 const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(gameId)}/capture`;
 
@@ -12,13 +17,21 @@ const gamePackageSource = createSeedGamePackageSource();
 /** Loads the game named in the URL, then renders its Live Capture screen. */
 const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
   const gameId = useParams()["gameId"] ?? "";
-  const [loaded, setLoaded] = useState<{ readonly gameId: string; readonly game: LoadedGame }>();
+  const [loaded, setLoaded] = useState<{
+    readonly gameId: string;
+    readonly game: LoadedGame;
+    readonly captureService?: CaptureService;
+  }>();
 
   useEffect(() => {
     let current = true;
     void loadGame(source, gameId).then((game) => {
       if (current) {
-        setLoaded({ gameId, game });
+        const captureService =
+          game.kind === "ready"
+            ? createInMemoryCaptureService(game.setup, game.ruleset)
+            : undefined;
+        setLoaded({ gameId, game, ...(captureService === undefined ? {} : { captureService }) });
       }
     });
     return () => {
@@ -26,7 +39,7 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
     };
   }, [source, gameId]);
 
-  return loaded?.gameId === gameId ? <LiveCaptureScreen game={loaded.game} /> : null;
+  return loaded?.gameId === gameId ? <LiveCaptureScreen key={gameId} {...loaded} /> : null;
 };
 
 export const App = () => (

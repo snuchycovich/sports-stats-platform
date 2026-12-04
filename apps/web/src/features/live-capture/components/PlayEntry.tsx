@@ -1,0 +1,71 @@
+import type { RosterEntry } from "@stats/domain";
+import { useCallback, useState } from "react";
+import type { CaptureService } from "../capture-service";
+import { useKeyboardShortcut } from "../hooks/useKeyboardShortcut";
+import { passLabels, rushLabels } from "../labels";
+import { actionClass } from "./field-validation";
+import { PassEntry } from "./PassEntry";
+import { RushEntry } from "./RushEntry";
+
+const RUSH_FORM_ID = "rush-entry";
+const PASS_FORM_ID = "pass-entry";
+
+/** The play actions and the form of the selected one, always on the Live Capture screen. */
+export const PlayEntry = ({
+  roster,
+  fieldLength,
+  savePlay,
+}: {
+  readonly roster: readonly RosterEntry[];
+  readonly fieldLength: number;
+  readonly savePlay: CaptureService["savePlay"];
+}) => {
+  const [entry, setEntry] = useState<"rush" | "pass">();
+  const openRush = useCallback(() => setEntry("rush"), []);
+  const openPass = useCallback(() => setEntry("pass"), []);
+  useKeyboardShortcut("r", openRush);
+  useKeyboardShortcut("p", openPass);
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          className={actionClass}
+          aria-expanded={entry === "rush"}
+          aria-controls={entry === "rush" ? RUSH_FORM_ID : undefined}
+          aria-keyshortcuts="R"
+          onClick={openRush}
+        >
+          {rushLabels.rush}
+        </button>
+        <button
+          type="button"
+          className={actionClass}
+          aria-expanded={entry === "pass"}
+          aria-controls={entry === "pass" ? PASS_FORM_ID : undefined}
+          aria-keyshortcuts="P"
+          onClick={openPass}
+        >
+          {passLabels.pass}
+        </button>
+      </div>
+      {entry === "rush" && (
+        <RushEntry
+          id={RUSH_FORM_ID}
+          roster={roster}
+          fieldLength={fieldLength}
+          savePlay={savePlay}
+        />
+      )}
+      {entry === "pass" && (
+        <PassEntry
+          id={PASS_FORM_ID}
+          roster={roster}
+          fieldLength={fieldLength}
+          savePlay={savePlay}
+        />
+      )}
+    </>
+  );
+};
