@@ -1,10 +1,13 @@
 import type { ContractIssue } from "@stats/contracts";
 import { PROTOTYPE_RULESET, calculateGame } from "@stats/domain";
+import type { PlayDraft } from "@stats/domain";
 import { referenceGameSetup } from "@stats/test-fixtures";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import type { LoadedGame } from "../game-package/load-game";
-import { labels } from "../i18n/labels";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createInMemoryCaptureService } from "./capture-service";
+import type { CaptureService } from "./capture-service";
+import type { LoadedGame } from "./game-package/load-game";
+import { labels } from "./labels";
 import { LiveCaptureScreen } from "./LiveCaptureScreen";
 
 const deepFreeze = <T,>(value: T): T => {
@@ -161,5 +164,152 @@ describe("LiveCaptureScreen", () => {
       const region = screen.getByRole("region", { name });
       expect(within(region).getByRole("heading", { level: 2, name })).toBeTruthy();
     }
+  });
+});
+
+describe("LiveCaptureScreen rush entry", () => {
+  const renderCapture = () => {
+    const adapter = createInMemoryCaptureService(referenceGameSetup, PROTOTYPE_RULESET);
+    const savePlay = vi.fn<CaptureService["savePlay"]>(adapter.savePlay);
+    const captureService: CaptureService = { ...adapter, savePlay };
+    const props = { game: ready, captureService };
+    render(<LiveCaptureScreen {...props} />);
+    return savePlay;
+  };
+
+  const runner = { kind: "identified", playerId: "home-22" } satisfies NonNullable<
+    Extract<PlayDraft, { family: "rush" }>["ballCarrier"]
+  >;
+  const openRush = () => fireEvent.click(screen.getByRole("button", { name: "Rush" }));
+  const carrier = () => screen.getByRole("combobox", { name: "Ball carrier" });
+  const jersey = () => screen.getByRole("spinbutton", { name: /jersey number/i });
+  const yards = () => screen.getByRole("spinbutton", { name: "Rushing yards" });
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save play" }));
+    });
+  const enterYards = (value: string) => fireEvent.change(yards(), { target: { value } });
+  const selectRunner = () => {
+    const control = carrier();
+    const option = within(control).getByRole("option", { name: /home running back/i });
+    if (!(option instanceof HTMLOptionElement)) {
+      throw new Error("Expected a native roster option for the ball carrier");
+    }
+    fireEvent.change(control, { target: { value: option.value } });
+  };
+
+  it("saves a roster rush, shows it in recent plays, and clears the draft", async () => {
+    const savePlay = renderCapture();
+    openRush();
+    selectRunner();
+    enterYards("6");
+    await save();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ family: "rush", period: 1, ballCarrier: runner, yards: 6 }),
+    );
+    await waitFor(() => {
+      const recent = screen.getByRole("list", { name: "Recent plays" });
+      const row = within(recent).getByRole("listitem");
+      expect(row.textContent).toMatch(/rush/i);
+      expect(row.textContent).toMatch(/\b6\s*(yards|yds?)\b/i);
+    });
+
+    if (screen.queryByRole("spinbutton", { name: "Rushing yards" }) === null) {
+      openRush();
+    }
+    expect(carrier()).toHaveProperty("value", "");
+    expect(yards()).toHaveProperty("value", "");
+  });
+
+  it("saves an unresolved jersey number as unknown attribution", async () => {
+    const savePlay = renderCapture();
+    openRush();
+    fireEvent.change(jersey(), { target: { value: "33" } });
+    enterYards("4");
+    await save();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        family: "rush",
+        period: 1,
+        ballCarrier: { kind: "unknown", observedJersey: 33 },
+        yards: 4,
+      }),
+    );
+  });
+
+  it("identifies a missing carrier on the field and does not save", async () => {
+    const savePlay = renderCapture();
+    openRush();
+    enterYards("4");
+    await save();
+
+    const invalidCarrier = screen.getByRole("combobox", {
+      name: "Ball carrier",
+      description: /choose|select|enter|required/i,
+    });
+    expect(invalidCarrier.getAttribute("aria-invalid")).toBe("true");
+    expect(savePlay).not.toHaveBeenCalled();
+  });
+
+  it("identifies fractional yards on the field and does not save", async () => {
+    const savePlay = renderCapture();
+    openRush();
+    selectRunner();
+    enterYards("1.5");
+    await save();
+
+    const invalidYards = screen.getByRole("spinbutton", {
+      name: "Rushing yards",
+      description: /whole number|integer/i,
+    });
+    expect(invalidYards.getAttribute("aria-invalid")).toBe("true");
+    expect(savePlay).not.toHaveBeenCalled();
+  });
+
+  it("saves a kneel-down for negative yards without a carrier", async () => {
+    const savePlay = renderCapture();
+    openRush();
+    fireEvent.click(screen.getByRole("checkbox", { name: /kneel-down/i }));
+    enterYards("-2");
+    await save();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ family: "rush", period: 1, yards: -2, kneelDown: true }),
+    );
+    expect(savePlay.mock.calls[0]?.[0]).not.toHaveProperty("ballCarrier");
+  });
+
+  it("opens Rush with R and submits from the yards field with Enter", async () => {
+    const savePlay = renderCapture();
+    fireEvent.keyDown(document.body, { key: "r", code: "KeyR" });
+
+    const control = carrier();
+    expect(document.activeElement).toBe(control);
+
+    // jsdom dispatches keys but does not perform native selection, tabbing, or text entry.
+    fireEvent.keyDown(control, { key: "ArrowDown" });
+    selectRunner();
+    fireEvent.keyDown(control, { key: "Tab" });
+    const yardsField = yards();
+    yardsField.focus();
+    fireEvent.keyDown(yardsField, { key: "7" });
+    enterYards("7");
+
+    await act(async () => {
+      if (fireEvent.keyDown(yardsField, { key: "Enter" })) {
+        // Emulate the browser's implicit form submission if the key was not handled.
+        const form = yardsField.closest("form");
+        if (form === null) {
+          throw new Error("Expected the yards field to belong to a form for Enter submission");
+        }
+        form.requestSubmit();
+      }
+    });
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ family: "rush", period: 1, ballCarrier: runner, yards: 7 }),
+    );
   });
 });

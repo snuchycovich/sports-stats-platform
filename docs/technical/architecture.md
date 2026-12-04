@@ -35,6 +35,8 @@ Match projections feed season and league aggregates. Dashboard reads must not re
 
 The capture interface is a React/Vite PWA, styled with Tailwind CSS and design tokens defined in its stylesheet; see [ADR-005](../adr/ADR-005-web-styling-tailwind.md). Screens are client-side routes declared with React Router in library mode; see [ADR-006](../adr/ADR-006-web-routing-react-router.md). A service worker caches application assets; IndexedDB through Dexie stores prepared games, local plays, and an outbox. Asset caching alone does not provide offline capture. Browser quota, persistence, reload, foreground resume, and target-device behavior require explicit tests and a recoverable export path.
 
+The web app groups feature code under `apps/web/src/features/`. Each feature keeps its `<FeatureName>Screen.tsx` and public `index.ts` at the feature root, and its private view components in `components/`. The router imports from feature barrels and composes services outside the screens. App-wide UI and utilities belong in `apps/web/src/shared/`.
+
 HTTP carries commands and reads. Public views begin with periodic refresh. Add Server-Sent Events only when lower update latency is demonstrated; reconnection must still recover missed changes from a cursor or fresh snapshot.
 
 CPU-heavy or long-running calculations must not block the API process. Introduce separate workers, bounded concurrency, and eventually a queue only after measurements justify them. Go, distributed caches, brokers, and microservices are not first-delivery requirements.

@@ -1,7 +1,7 @@
 import { PROTOTYPE_RULESET } from "@stats/domain";
 import type { Down, FieldPosition, Ruleset, Situation } from "@stats/domain";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { labels } from "../i18n/labels";
+import { labels } from "./labels";
 import { formatBallPosition, formatDown, formatDownAndDistance } from "./format-situation";
 
 const deepFreeze = <T>(value: T): T => {

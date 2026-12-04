@@ -1,6 +1,6 @@
 import { distanceToGain } from "@stats/domain";
 import type { Down, FieldPosition, Ruleset, Situation } from "@stats/domain";
-import { labels } from "../i18n/labels";
+import { labels } from "./labels";
 
 export const formatDown = (down: Down): (typeof labels.downs)[Down] => labels.downs[down];
 
