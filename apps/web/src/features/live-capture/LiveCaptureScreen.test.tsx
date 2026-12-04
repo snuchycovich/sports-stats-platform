@@ -313,3 +313,244 @@ describe("LiveCaptureScreen rush entry", () => {
     );
   });
 });
+
+describe("LiveCaptureScreen pass entry", () => {
+  type PassDraft = Extract<PlayDraft, { family: "pass" }>;
+  type Attribution = NonNullable<PassDraft["passer"]>;
+
+  const identified = (playerId: string): Attribution => ({ kind: "identified", playerId });
+  const quarterback = identified("home-7");
+  const receiver81 = identified("home-81");
+  const receiver85 = identified("home-85");
+
+  const renderPass = () => {
+    const service = createInMemoryCaptureService(referenceGameSetup, PROTOTYPE_RULESET);
+    const savePlay = vi.fn<CaptureService["savePlay"]>(service.savePlay);
+    render(<LiveCaptureScreen game={ready} captureService={{ ...service, savePlay }} />);
+    return savePlay;
+  };
+
+  const press = (name: string) =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+  const choose = (control: string | RegExp, option: RegExp) => {
+    const select = screen.getByRole("combobox", { name: control });
+    const match = within(select).getByRole("option", { name: option });
+    if (!(match instanceof HTMLOptionElement)) {
+      throw new Error(`Expected a native roster option for ${control}`);
+    }
+    fireEvent.change(select, { target: { value: match.value } });
+  };
+  const chooseOutcome = (name: "Complete" | "Incomplete") =>
+    fireEvent.click(screen.getByRole("radio", { name }));
+  const enterPassYards = (value: string) =>
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Passing yards" }), {
+      target: { value },
+    });
+  const savedDraft = (savePlay: ReturnType<typeof renderPass>): unknown =>
+    savePlay.mock.calls[0]?.[0];
+
+  it("saves a complete pass and shows it in recent plays", async () => {
+    const savePlay = renderPass();
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    chooseOutcome("Complete");
+    choose("Passer", /home quarterback/i);
+    choose("Receiver", /home receiver 81/i);
+    enterPassYards("12");
+    await press("Save play");
+
+    const expected = {
+      family: "pass",
+      period: 1,
+      outcome: "complete",
+      passer: quarterback,
+      receiver: receiver81,
+      yards: 12,
+    } satisfies PassDraft;
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(JSON.parse(JSON.stringify(savedDraft(savePlay)))).toStrictEqual(expected);
+    await waitFor(() => {
+      const row = within(screen.getByRole("list", { name: "Recent plays" })).getByRole("listitem");
+      expect(row.textContent).toMatch(/pass/i);
+      expect(row.textContent).toMatch(/\b12\s*(yards|yds?)\b/i);
+    });
+  });
+
+  it.each([
+    { name: "without a target", target: undefined, switched: false },
+    { name: "with a target", target: receiver85, switched: false },
+    { name: "without a target after switching from Complete", target: undefined, switched: true },
+    { name: "with a target after switching from Complete", target: receiver85, switched: true },
+  ])(
+    "saves an incomplete pass $name, omitting receiver and yards",
+    async ({ target, switched }) => {
+      const savePlay = renderPass();
+      fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+      if (switched) {
+        chooseOutcome("Complete");
+        choose("Receiver", /home receiver 81/i);
+        enterPassYards("9");
+      }
+      chooseOutcome("Incomplete");
+      choose("Passer", /home quarterback/i);
+      if (target !== undefined) {
+        choose(/^target/i, /home receiver 85/i);
+      }
+      await press("Save play");
+
+      const expected = {
+        family: "pass",
+        period: 1,
+        outcome: "incomplete",
+        passer: quarterback,
+        ...(target === undefined ? {} : { target }),
+      } satisfies PassDraft;
+      expect(savePlay).toHaveBeenCalledExactlyOnceWith(expected);
+      expect(JSON.parse(JSON.stringify(savedDraft(savePlay)))).toStrictEqual(expected);
+      await waitFor(() => {
+        const row = within(screen.getByRole("list", { name: "Recent plays" })).getByRole(
+          "listitem",
+        );
+        expect(row.textContent).toMatch(/incomplete/i);
+      });
+    },
+  );
+
+  it("saves a spike as an incomplete pass without passer, target, or yards", async () => {
+    const savePlay = renderPass();
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    chooseOutcome("Incomplete");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Spike" }));
+    await press("Save play");
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith({
+      family: "pass",
+      period: 1,
+      outcome: "incomplete",
+      spike: true,
+    } satisfies PassDraft);
+  });
+
+  it.each([
+    {
+      name: "a complete pass without a passer",
+      outcome: "Complete" as const,
+      passer: false,
+      receiver: true,
+      yards: "12",
+      invalid: "Passer",
+    },
+    {
+      name: "a complete pass without a receiver",
+      outcome: "Complete" as const,
+      passer: true,
+      receiver: false,
+      yards: "12",
+      invalid: "Receiver",
+    },
+    {
+      name: "an incomplete pass without a passer",
+      outcome: "Incomplete" as const,
+      passer: false,
+      receiver: false,
+      yards: "",
+      invalid: "Passer",
+    },
+    {
+      name: "a complete pass without yards",
+      outcome: "Complete" as const,
+      passer: true,
+      receiver: true,
+      yards: "",
+      invalid: "Passing yards",
+    },
+    {
+      name: "a complete pass with fractional yards",
+      outcome: "Complete" as const,
+      passer: true,
+      receiver: true,
+      yards: "1.5",
+      invalid: "Passing yards",
+    },
+    {
+      name: "a complete pass with yards beyond the field",
+      outcome: "Complete" as const,
+      passer: true,
+      receiver: true,
+      yards: "100",
+      invalid: "Passing yards",
+    },
+  ])("rejects $name on the field and does not save", async (scenario) => {
+    const savePlay = renderPass();
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    chooseOutcome(scenario.outcome);
+    if (scenario.passer) {
+      choose("Passer", /home quarterback/i);
+    }
+    if (scenario.receiver) {
+      choose("Receiver", /home receiver 81/i);
+    }
+    if (scenario.yards !== "") {
+      enterPassYards(scenario.yards);
+    }
+    await press("Save play");
+
+    const field = screen.getByLabelText(scenario.invalid);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toMatch(/.+/);
+    expect(savePlay).not.toHaveBeenCalled();
+  });
+
+  it("opens Pass with P and saves using only the keyboard", async () => {
+    const savePlay = renderPass();
+    fireEvent.keyDown(document.body, { key: "p", code: "KeyP" });
+
+    const passer = screen.getByRole("combobox", { name: "Passer" });
+    expect(document.activeElement).toBe(passer);
+
+    // jsdom dispatches keys but does not perform native selection, tabbing, or text entry.
+    fireEvent.keyDown(passer, { key: "ArrowDown" });
+    choose("Passer", /home quarterback/i);
+    fireEvent.keyDown(passer, { key: "Tab" });
+    choose("Receiver", /home receiver 81/i);
+    const yardsField = screen.getByRole("spinbutton", { name: "Passing yards" });
+    yardsField.focus();
+    fireEvent.keyDown(yardsField, { key: "8" });
+    enterPassYards("8");
+
+    await act(async () => {
+      if (fireEvent.keyDown(yardsField, { key: "Enter" })) {
+        // Emulate the browser's implicit form submission if the key was not handled.
+        yardsField.closest("form")?.requestSubmit();
+      }
+    });
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith({
+      family: "pass",
+      period: 1,
+      outcome: "complete",
+      passer: quarterback,
+      receiver: receiver81,
+      yards: 8,
+    } satisfies PassDraft);
+  });
+
+  it("saves the same draft for the same inputs on every run", async () => {
+    const drafts: unknown[] = [];
+    for (const _ of [1, 2]) {
+      const savePlay = renderPass();
+      fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+      chooseOutcome("Complete");
+      choose("Passer", /home quarterback/i);
+      choose("Receiver", /home receiver 81/i);
+      enterPassYards("5");
+      await press("Save play");
+      drafts.push(savedDraft(savePlay));
+      cleanup();
+    }
+
+    expect(drafts[1]).toStrictEqual(drafts[0]);
+    expect(Object.isFrozen(ready)).toBe(true);
+  });
+});

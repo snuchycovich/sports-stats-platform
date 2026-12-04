@@ -4,8 +4,8 @@ import type { CaptureService } from "../capture-service";
 import type { LoadedGame } from "../game-package/load-game";
 import { labels, rushLabels } from "../labels";
 import type { CaptureScreenProps } from "../types/capture-screen-props";
+import { PlayEntry } from "./PlayEntry";
 import { RecentPlays } from "./RecentPlays";
-import { RushEntry } from "./RushEntry";
 import { SituationList } from "./SituationList";
 
 export const ReadyGame = ({
@@ -71,7 +71,7 @@ export const ReadyGame = ({
       </div>
       {savePlay !== undefined && (
         <>
-          <RushEntry
+          <PlayEntry
             roster={game.setup.rosters[possession].entries}
             fieldLength={game.ruleset.fieldLength}
             savePlay={savePlay}

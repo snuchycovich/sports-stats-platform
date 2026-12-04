@@ -62,3 +62,23 @@ export const rushLabels = {
     name === undefined ? `#${jersey}` : `#${jersey} ${name}`,
   playSummary: (kind: string, yards: number) => `${kind} · ${yards} yards`,
 };
+
+export const passLabels = {
+  pass: "Pass",
+  outcome: "Pass outcome",
+  complete: "Complete",
+  incomplete: "Incomplete",
+  passer: "Passer",
+  receiver: "Receiver",
+  target: "Target (optional)",
+  noPlayer: "Select a player",
+  noTarget: "No target",
+  yards: "Passing yards",
+  spike: "Spike",
+  passerRequired: "Select the passer.",
+  receiverRequired: "Select the receiver.",
+  yardsRequired: "Enter the passing yards.",
+  completeSummary: (yards: number) => `Pass complete · ${yards} yards`,
+  incompleteSummary: "Pass incomplete",
+  spikeSummary: "Spike",
+};
