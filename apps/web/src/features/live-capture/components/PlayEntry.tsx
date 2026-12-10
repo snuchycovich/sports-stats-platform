@@ -1,5 +1,5 @@
 import type { RosterEntry } from "@stats/domain";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { CaptureService } from "../capture-service";
 import { useKeyboardShortcut } from "../hooks/useKeyboardShortcut";
 import { passLabels, rushLabels } from "../labels";
@@ -21,8 +21,14 @@ export const PlayEntry = ({
   readonly savePlay: CaptureService["savePlay"];
 }) => {
   const [entry, setEntry] = useState<"rush" | "pass">();
+  const rushButton = useRef<HTMLButtonElement>(null);
+  const passButton = useRef<HTMLButtonElement>(null);
   const openRush = useCallback(() => setEntry("rush"), []);
   const openPass = useCallback(() => setEntry("pass"), []);
+  const closeEntry = useCallback(() => {
+    (entry === "pass" ? passButton : rushButton).current?.focus();
+    setEntry(undefined);
+  }, [entry]);
   useKeyboardShortcut("r", openRush);
   useKeyboardShortcut("p", openPass);
 
@@ -30,6 +36,7 @@ export const PlayEntry = ({
     <>
       <div className="flex flex-wrap gap-3">
         <button
+          ref={rushButton}
           type="button"
           className={actionClass}
           aria-expanded={entry === "rush"}
@@ -40,6 +47,7 @@ export const PlayEntry = ({
           {rushLabels.rush}
         </button>
         <button
+          ref={passButton}
           type="button"
           className={actionClass}
           aria-expanded={entry === "pass"}
@@ -56,6 +64,7 @@ export const PlayEntry = ({
           roster={roster}
           fieldLength={fieldLength}
           savePlay={savePlay}
+          onSaved={closeEntry}
         />
       )}
       {entry === "pass" && (
@@ -64,6 +73,7 @@ export const PlayEntry = ({
           roster={roster}
           fieldLength={fieldLength}
           savePlay={savePlay}
+          onSaved={closeEntry}
         />
       )}
     </>

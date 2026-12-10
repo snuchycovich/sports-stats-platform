@@ -78,11 +78,14 @@ export const PassEntry = ({
   roster,
   fieldLength,
   savePlay,
+  onSaved,
 }: {
   readonly id: string;
   readonly roster: readonly RosterEntry[];
   readonly fieldLength: number;
   readonly savePlay: CaptureService["savePlay"];
+  /** Called after the play is saved; the parent closes the form, which discards its input. */
+  readonly onSaved: () => void;
 }) => {
   const [fields, setFields] = useState(emptyFields);
   const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, savePlay);
@@ -108,7 +111,7 @@ export const PassEntry = ({
         event.preventDefault();
         void submit(toDraft(fields)).then((saved) => {
           if (saved) {
-            setFields(emptyFields);
+            onSaved();
           }
         });
       }}

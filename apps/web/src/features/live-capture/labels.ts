@@ -61,6 +61,7 @@ export const rushLabels = {
   player: (jersey: number, name?: string) =>
     name === undefined ? `#${jersey}` : `#${jersey} ${name}`,
   playSummary: (kind: string, yards: number) => `${kind} · ${yards} yards`,
+  rushSummary: (carrier: string, yards: number) => `Rush · ${carrier} · ${yards} yards`,
 };
 
 export const passLabels = {
@@ -78,7 +79,36 @@ export const passLabels = {
   passerRequired: "Select the passer.",
   receiverRequired: "Select the receiver.",
   yardsRequired: "Enter the passing yards.",
-  completeSummary: (yards: number) => `Pass complete · ${yards} yards`,
-  incompleteSummary: "Pass incomplete",
+  completeSummary: (passer: string, receiver: string, yards: number) =>
+    `Pass complete · ${passer} to ${receiver} · ${yards} yards`,
+  incompleteSummary: (passer: string) => `Pass incomplete · ${passer}`,
   spikeSummary: "Spike",
 };
+
+export const statsLabels = {
+  noPlays: "No plays recorded yet.",
+  teamTotals: "Team totals",
+  playerTotals: "Player totals",
+  team: "Team",
+  player: "Player",
+  rushing: "Rushing",
+  passing: "Passing",
+  receiving: "Receiving",
+  firstDowns: "First downs",
+  totalOffense: "Total offense",
+  teamLine: "Team",
+  unresolvedPlayer: "Unresolved",
+  unknownPlayer: "Unknown player",
+  unresolvedFlag: "Unresolved player",
+  issues: "Issues",
+  playersOf: (teamName: string) => `${teamName} players`,
+  unresolvedLine: (jersey?: number) =>
+    jersey === undefined ? "Unresolved" : `Unresolved #${jersey}`,
+  issueOnPlay: (playNumber: number, description: string) => `Play ${playNumber}: ${description}`,
+  issueDescriptions: {
+    unresolved_identity: "Unresolved player",
+    missing_details: "Missing details",
+    unsupported_consequence: "Unsupported consequence",
+    inconsistent_consequence: "Does not match the observed situation",
+  },
+} as const;
