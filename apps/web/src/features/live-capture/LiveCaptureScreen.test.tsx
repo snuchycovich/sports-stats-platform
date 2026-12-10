@@ -926,3 +926,192 @@ describe("LiveCaptureScreen play entry after saving", () => {
     expect(screen.getByLabelText("Passer")).toHaveProperty("value", "");
   });
 });
+
+describe("LiveCaptureScreen unresolved pass participants", () => {
+  type PassDraft = Extract<PlayDraft, { family: "pass" }>;
+
+  const mount = () => {
+    const service = createInMemoryCaptureService(referenceGameSetup, PROTOTYPE_RULESET);
+    const spy = vi.fn<CaptureService["savePlay"]>((draft) => service.savePlay(draft));
+    render(<LiveCaptureScreen game={ready} captureService={{ ...service, savePlay: spy }} />);
+    return spy;
+  };
+
+  const passerJersey = "Unresolved passer jersey number";
+  const receiverJersey = "Unresolved receiver jersey number";
+  const openPass = () => fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+  const selectPlayer = (label: string, text: string) => {
+    const select = screen.getByLabelText(label);
+    const option = within(select).getByRole("option", { name: new RegExp(text, "i") });
+    if (!(option instanceof HTMLOptionElement)) {
+      throw new Error(`Expected ${label} to list ${text} as a native option`);
+    }
+    fireEvent.change(select, { target: { value: option.value } });
+  };
+  const enter = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const savePass = async () => {
+    await act(async () => {
+      screen.getByRole("button", { name: "Save play" }).click();
+    });
+  };
+  const follows = (first: HTMLElement, second: HTMLElement): boolean =>
+    (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it("places each unresolved jersey field directly below its player select", () => {
+    mount();
+    openPass();
+
+    const chain = [
+      screen.getByLabelText("Passer"),
+      screen.getByLabelText(passerJersey),
+      screen.getByLabelText("Receiver"),
+      screen.getByLabelText(receiverJersey),
+    ];
+    chain.slice(1).forEach((field, index) => {
+      expect(follows(chain[index] as HTMLElement, field)).toBe(true);
+    });
+    expect(screen.getByLabelText(passerJersey).getAttribute("type")).toBe("number");
+    expect(screen.getByLabelText(receiverJersey).getAttribute("type")).toBe("number");
+  });
+
+  it("saves a complete pass with unresolved passer and receiver jerseys", async () => {
+    const savePlay = mount();
+    openPass();
+    enter(passerJersey, "12");
+    enter(receiverJersey, "88");
+    enter("Passing yards", "9");
+    await savePass();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith({
+      family: "pass",
+      period: 1,
+      outcome: "complete",
+      passer: { kind: "unknown", observedJersey: 12 },
+      receiver: { kind: "unknown", observedJersey: 88 },
+      yards: 9,
+    } satisfies PassDraft);
+  });
+
+  it("saves a roster passer with an unresolved receiver", async () => {
+    const savePlay = mount();
+    openPass();
+    selectPlayer("Passer", "home quarterback");
+    enter(receiverJersey, "88");
+    enter("Passing yards", "9");
+    await savePass();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith({
+      family: "pass",
+      period: 1,
+      outcome: "complete",
+      passer: { kind: "identified", playerId: "home-7" },
+      receiver: { kind: "unknown", observedJersey: 88 },
+      yards: 9,
+    } satisfies PassDraft);
+  });
+
+  it("saves an incomplete pass with an unresolved passer and no receiver field", async () => {
+    const savePlay = mount();
+    openPass();
+    fireEvent.click(screen.getByRole("radio", { name: "Incomplete" }));
+    expect(screen.queryByLabelText(receiverJersey)).toBeNull();
+    enter(passerJersey, "12");
+    await savePass();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith({
+      family: "pass",
+      period: 1,
+      outcome: "incomplete",
+      passer: { kind: "unknown", observedJersey: 12 },
+    } satisfies PassDraft);
+  });
+
+  it("omits an unresolved receiver jersey after switching to an incomplete pass", async () => {
+    const savePlay = mount();
+    openPass();
+    enter(receiverJersey, "88");
+    enter("Passing yards", "9");
+    fireEvent.click(screen.getByRole("radio", { name: "Incomplete" }));
+    selectPlayer("Passer", "home quarterback");
+    await savePass();
+
+    expect(savePlay).toHaveBeenCalledExactlyOnceWith({
+      family: "pass",
+      period: 1,
+      outcome: "incomplete",
+      passer: { kind: "identified", playerId: "home-7" },
+    } satisfies PassDraft);
+  });
+
+  it.each([
+    { name: "passer", select: "Passer", jersey: passerJersey, text: "home quarterback" },
+    { name: "receiver", select: "Receiver", jersey: receiverJersey, text: "home receiver 81" },
+  ])("uses either the $name select or its jersey, never both", async (field) => {
+    const savePlay = mount();
+    openPass();
+    selectPlayer(field.select, field.text);
+    enter(field.jersey, "33");
+    expect(screen.getByLabelText(field.select)).toHaveProperty("value", "");
+    expect(screen.getByLabelText(field.jersey)).toHaveProperty("value", "33");
+
+    selectPlayer(field.select, field.text);
+    expect(screen.getByLabelText(field.jersey)).toHaveProperty("value", "");
+    expect(savePlay).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { jersey: passerJersey, other: "receiver", value: "-1", description: /zero or greater/i },
+    { jersey: passerJersey, other: "receiver", value: "1.5", description: /whole number/i },
+    { jersey: receiverJersey, other: "passer", value: "-1", description: /zero or greater/i },
+    { jersey: receiverJersey, other: "passer", value: "1.5", description: /whole number/i },
+  ])("rejects $value in $jersey on that field and does not save", async (scenario) => {
+    const savePlay = mount();
+    openPass();
+    if (scenario.other === "passer") {
+      selectPlayer("Passer", "home quarterback");
+    } else {
+      selectPlayer("Receiver", "home receiver 81");
+    }
+    enter(scenario.jersey, scenario.value);
+    enter("Passing yards", "9");
+    await savePass();
+
+    const field = screen.getByLabelText(scenario.jersey);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field).toHaveProperty("value", scenario.value);
+    const messageId = field.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(messageId)?.textContent).toMatch(scenario.description);
+    expect(savePlay).not.toHaveBeenCalled();
+  });
+
+  it("shows an unresolved passer in recent plays, the players table, and the issues", async () => {
+    mount();
+    openPass();
+    enter(passerJersey, "12");
+    selectPlayer("Receiver", "home receiver 81");
+    enter("Passing yards", "9");
+    await savePass();
+
+    await waitFor(() => {
+      const plays = within(screen.getByRole("list", { name: "Recent plays" })).getAllByRole(
+        "listitem",
+      );
+      expect(plays).toHaveLength(1);
+      expect(plays[0]?.textContent).toContain("#12");
+      expect(plays[0]?.textContent).toMatch(/unresolved/i);
+    });
+    const players = within(screen.getByRole("table", { name: "Reference Home players" }));
+    const rows = players
+      .getAllByRole("row")
+      .filter((row) => row.querySelector("td") !== null)
+      .map((row) => Array.from(row.querySelectorAll("th, td"), (cell) => cell.textContent));
+    expect(rows).toStrictEqual([
+      ["#81 Home receiver 81", "0 for 0", "0/0, 0", "1 for 9"],
+      ["Unresolved #12", "0 for 0", "1/1, 9", "0 for 0"],
+    ]);
+    const issues = within(screen.getByRole("list", { name: "Issues" })).getAllByRole("listitem");
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.textContent).toMatch(/play 1.*unresolved/i);
+  });
+});

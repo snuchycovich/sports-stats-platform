@@ -71,6 +71,8 @@ export const passLabels = {
   incomplete: "Incomplete",
   passer: "Passer",
   receiver: "Receiver",
+  passerJersey: "Unresolved passer jersey number",
+  receiverJersey: "Unresolved receiver jersey number",
   target: "Target (optional)",
   noPlayer: "Select a player",
   noTarget: "No target",
