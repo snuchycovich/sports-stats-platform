@@ -114,3 +114,17 @@ export const statsLabels = {
     inconsistent_consequence: "Does not match the observed situation",
   },
 } as const;
+
+export const reviewLabels = {
+  review: "Review",
+  reviewPlay: (playNumber: number) => `Review play ${playNumber}`,
+  reason: "Correction reason",
+  reasonRequired: "Enter the reason for the correction.",
+  saveCorrection: "Save correction",
+  history: "Revision history",
+  close: "Close review",
+  revision: (revision: number, summary: string, reason?: string) =>
+    reason === undefined
+      ? `Revision ${revision} · ${summary}`
+      : `Revision ${revision} · ${summary} · ${reason}`,
+};
