@@ -1,6 +1,14 @@
-import type { DraftIssue, PlayDraft, PlayerAttribution, RosterEntry } from "@stats/domain";
+import type {
+  DraftIssue,
+  PlayDraft,
+  PlayObservation,
+  PlayerAttribution,
+  RosterEntry,
+} from "@stats/domain";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { CaptureService } from "../capture-service";
+import { attributionFields, newPlayContext } from "../entry-fields";
+import type { DraftContext } from "../entry-fields";
 import { useEntrySubmit } from "../hooks/useEntrySubmit";
 import { rushLabels } from "../labels";
 import { actionClass, controlClass, fieldValidation } from "./field-validation";
@@ -14,7 +22,21 @@ type RushFields = {
 
 const emptyFields: RushFields = { carrier: "", jersey: "", yards: "", kneelDown: false };
 
-const toDraft = (fields: RushFields): PlayDraft => {
+/** The form values of a saved rush, so a review starts from its current revision. */
+export const rushFieldsOf = (
+  observation: Extract<PlayObservation, { family: "rush" }>,
+): RushFields => {
+  const [rush] = observation.segments;
+  const carrier = attributionFields(rush.ballCarrier);
+  return {
+    carrier: carrier.id,
+    jersey: carrier.jersey,
+    yards: String(rush.yards),
+    kneelDown: observation.marker === "kneelDown",
+  };
+};
+
+const toDraft = (fields: RushFields, context: DraftContext): PlayDraft => {
   let ballCarrier: PlayerAttribution | undefined;
   if (fields.carrier !== "") {
     ballCarrier = { kind: "identified", playerId: fields.carrier };
@@ -23,7 +45,7 @@ const toDraft = (fields: RushFields): PlayDraft => {
   }
   return {
     family: "rush",
-    period: 1,
+    ...context,
     ...(ballCarrier === undefined ? {} : { ballCarrier }),
     ...(fields.yards === "" ? {} : { yards: Number(fields.yards) }),
     ...(fields.kneelDown ? { kneelDown: true } : {}),
@@ -48,18 +70,35 @@ export const RushEntry = ({
   id,
   roster,
   fieldLength,
-  savePlay,
+  save,
   onSaved,
+  initial = emptyFields,
+  context = newPlayContext,
+  submitLabel = rushLabels.save,
+  blocked = false,
+  onAttempt,
+  extra,
 }: {
   readonly id: string;
   readonly roster: readonly RosterEntry[];
   readonly fieldLength: number;
-  readonly savePlay: CaptureService["savePlay"];
+  readonly save: (draft: PlayDraft) => Promise<{
+    readonly ok: boolean;
+    readonly issues?: readonly DraftIssue[];
+  }>;
   /** Called after the play is saved; the parent closes the form, which discards its input. */
   readonly onSaved: () => void;
+  readonly initial?: RushFields;
+  readonly context?: DraftContext;
+  readonly submitLabel?: string;
+  /** A parent-owned rule that stops a valid draft from being saved, such as a missing reason. */
+  readonly blocked?: boolean;
+  readonly onAttempt?: () => void;
+  /** Extra form content shown before the save button. */
+  readonly extra?: ReactNode;
 }) => {
-  const [fields, setFields] = useState(emptyFields);
-  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, savePlay);
+  const [fields, setFields] = useState(initial);
+  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, save);
   const carrierRef = useRef<HTMLSelectElement>(null);
   const fieldId = useId();
 
@@ -79,7 +118,8 @@ export const RushEntry = ({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(toDraft(fields)).then((saved) => {
+        onAttempt?.();
+        void submit(toDraft(fields, context), blocked).then((saved) => {
           if (saved) {
             onSaved();
           }
@@ -140,8 +180,9 @@ export const RushEntry = ({
           />
           {rushLabels.kneelDown}
         </label>
+        {extra}
         <button type="submit" className={actionClass}>
-          {rushLabels.save}
+          {submitLabel}
         </button>
       </fieldset>
       {saveFailed && (

@@ -1,6 +1,14 @@
-import type { DraftIssue, PlayDraft, PlayerAttribution, RosterEntry } from "@stats/domain";
+import type {
+  DraftIssue,
+  PlayDraft,
+  PlayObservation,
+  PlayerAttribution,
+  RosterEntry,
+} from "@stats/domain";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { CaptureService } from "../capture-service";
+import { attributionFields, newPlayContext } from "../entry-fields";
+import type { DraftContext } from "../entry-fields";
 import { useEntrySubmit } from "../hooks/useEntrySubmit";
 import { passLabels, rushLabels } from "../labels";
 import { actionClass, controlClass, fieldValidation } from "./field-validation";
@@ -35,15 +43,45 @@ const attributionOf = (playerId: string, jersey = ""): PlayerAttribution | undef
   return jersey === "" ? undefined : { kind: "unknown", observedJersey: Number(jersey) };
 };
 
+/** The form values of a saved pass, so a review starts from its current revision. */
+export const passFieldsOf = (
+  observation: Extract<PlayObservation, { family: "pass" }>,
+): PassFields => {
+  if (observation.outcome === "complete") {
+    const [reception] = observation.segments;
+    const passer = attributionFields(reception.passer);
+    const receiver = attributionFields(reception.receiver);
+    return {
+      ...emptyFields,
+      outcome: "complete",
+      passer: passer.id,
+      passerJersey: passer.jersey,
+      receiver: receiver.id,
+      receiverJersey: receiver.jersey,
+      yards: String(reception.yards),
+    };
+  }
+  const [incompletion] = observation.segments;
+  const passer = attributionFields(incompletion.passer);
+  return {
+    ...emptyFields,
+    outcome: "incomplete",
+    passer: passer.id,
+    passerJersey: passer.jersey,
+    target: attributionFields(incompletion.target).id,
+    spike: observation.marker === "spike",
+  };
+};
+
 /** Only the values that apply to the selected outcome reach the draft. */
-const toDraft = (fields: PassFields): PlayDraft => {
+const toDraft = (fields: PassFields, context: DraftContext): PlayDraft => {
   const passer = attributionOf(fields.passer, fields.passerJersey);
   const withPasser = passer === undefined ? {} : { passer };
   if (fields.outcome === "complete") {
     const receiver = attributionOf(fields.receiver, fields.receiverJersey);
     return {
       family: "pass",
-      period: 1,
+      ...context,
       outcome: "complete",
       ...withPasser,
       ...(receiver === undefined ? {} : { receiver }),
@@ -53,7 +91,7 @@ const toDraft = (fields: PassFields): PlayDraft => {
   const target = fields.spike ? undefined : attributionOf(fields.target);
   return {
     family: "pass",
-    period: 1,
+    ...context,
     outcome: "incomplete",
     ...(fields.spike ? { spike: true } : {}),
     ...withPasser,
@@ -119,18 +157,35 @@ export const PassEntry = ({
   id,
   roster,
   fieldLength,
-  savePlay,
+  save,
   onSaved,
+  initial = emptyFields,
+  context = newPlayContext,
+  submitLabel = rushLabels.save,
+  blocked = false,
+  onAttempt,
+  extra,
 }: {
   readonly id: string;
   readonly roster: readonly RosterEntry[];
   readonly fieldLength: number;
-  readonly savePlay: CaptureService["savePlay"];
+  readonly save: (draft: PlayDraft) => Promise<{
+    readonly ok: boolean;
+    readonly issues?: readonly DraftIssue[];
+  }>;
   /** Called after the play is saved; the parent closes the form, which discards its input. */
   readonly onSaved: () => void;
+  readonly initial?: PassFields;
+  readonly context?: DraftContext;
+  readonly submitLabel?: string;
+  /** A parent-owned rule that stops a valid draft from being saved, such as a missing reason. */
+  readonly blocked?: boolean;
+  readonly onAttempt?: () => void;
+  /** Extra form content shown before the save button. */
+  readonly extra?: ReactNode;
 }) => {
-  const [fields, setFields] = useState(emptyFields);
-  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, savePlay);
+  const [fields, setFields] = useState(initial);
+  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, save);
   const passerRef = useRef<HTMLSelectElement>(null);
   const fieldId = useId();
 
@@ -153,7 +208,8 @@ export const PassEntry = ({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(toDraft(fields)).then((saved) => {
+        onAttempt?.();
+        void submit(toDraft(fields, context), blocked).then((saved) => {
           if (saved) {
             onSaved();
           }
@@ -267,8 +323,9 @@ export const PassEntry = ({
             {passLabels.spike}
           </label>
         )}
+        {extra}
         <button type="submit" className={actionClass}>
-          {rushLabels.save}
+          {submitLabel}
         </button>
       </fieldset>
       {saveFailed && (
