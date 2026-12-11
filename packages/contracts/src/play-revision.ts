@@ -12,7 +12,7 @@ export const SUPPORTED_PAYLOAD_VERSIONS: readonly PlayRevision["payloadVersion"]
 
 const envelopeHeaderSchema = z.looseObject({ payloadVersion: z.unknown().optional() });
 
-const playRevisionV1Schema = z.strictObject({
+export const playRevisionV1Schema = z.strictObject({
   playId: z.string(),
   gameId: z.string(),
   orderKey: z.string().min(1),
