@@ -1,6 +1,14 @@
-import type { DraftIssue, PlayDraft, PlayerAttribution, RosterEntry } from "@stats/domain";
+import type {
+  DraftIssue,
+  PlayDraft,
+  PlayObservation,
+  PlayerAttribution,
+  RosterEntry,
+} from "@stats/domain";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { CaptureService } from "../capture-service";
+import { attributionFields, newPlayContext } from "../entry-fields";
+import type { DraftContext } from "../entry-fields";
 import { useEntrySubmit } from "../hooks/useEntrySubmit";
 import { passLabels, rushLabels } from "../labels";
 import { actionClass, controlClass, fieldValidation } from "./field-validation";
@@ -8,7 +16,9 @@ import { actionClass, controlClass, fieldValidation } from "./field-validation";
 type PassFields = {
   readonly outcome: "complete" | "incomplete";
   readonly passer: string;
+  readonly passerJersey: string;
   readonly receiver: string;
+  readonly receiverJersey: string;
   readonly target: string;
   readonly yards: string;
   readonly spike: boolean;
@@ -17,24 +27,61 @@ type PassFields = {
 const emptyFields: PassFields = {
   outcome: "complete",
   passer: "",
+  passerJersey: "",
   receiver: "",
+  receiverJersey: "",
   target: "",
   yards: "",
   spike: false,
 };
 
-const attributionOf = (playerId: string): PlayerAttribution | undefined =>
-  playerId === "" ? undefined : { kind: "identified", playerId };
+/** A roster player, else an unresolved jersey number, else nobody. */
+const attributionOf = (playerId: string, jersey = ""): PlayerAttribution | undefined => {
+  if (playerId !== "") {
+    return { kind: "identified", playerId };
+  }
+  return jersey === "" ? undefined : { kind: "unknown", observedJersey: Number(jersey) };
+};
+
+/** The form values of a saved pass, so a review starts from its current revision. */
+export const passFieldsOf = (
+  observation: Extract<PlayObservation, { family: "pass" }>,
+): PassFields => {
+  if (observation.outcome === "complete") {
+    const [reception] = observation.segments;
+    const passer = attributionFields(reception.passer);
+    const receiver = attributionFields(reception.receiver);
+    return {
+      ...emptyFields,
+      outcome: "complete",
+      passer: passer.id,
+      passerJersey: passer.jersey,
+      receiver: receiver.id,
+      receiverJersey: receiver.jersey,
+      yards: String(reception.yards),
+    };
+  }
+  const [incompletion] = observation.segments;
+  const passer = attributionFields(incompletion.passer);
+  return {
+    ...emptyFields,
+    outcome: "incomplete",
+    passer: passer.id,
+    passerJersey: passer.jersey,
+    target: attributionFields(incompletion.target).id,
+    spike: observation.marker === "spike",
+  };
+};
 
 /** Only the values that apply to the selected outcome reach the draft. */
-const toDraft = (fields: PassFields): PlayDraft => {
-  const passer = attributionOf(fields.passer);
+const toDraft = (fields: PassFields, context: DraftContext): PlayDraft => {
+  const passer = attributionOf(fields.passer, fields.passerJersey);
   const withPasser = passer === undefined ? {} : { passer };
   if (fields.outcome === "complete") {
-    const receiver = attributionOf(fields.receiver);
+    const receiver = attributionOf(fields.receiver, fields.receiverJersey);
     return {
       family: "pass",
-      period: 1,
+      ...context,
       outcome: "complete",
       ...withPasser,
       ...(receiver === undefined ? {} : { receiver }),
@@ -44,7 +91,7 @@ const toDraft = (fields: PassFields): PlayDraft => {
   const target = fields.spike ? undefined : attributionOf(fields.target);
   return {
     family: "pass",
-    period: 1,
+    ...context,
     outcome: "incomplete",
     ...(fields.spike ? { spike: true } : {}),
     ...withPasser,
@@ -59,6 +106,9 @@ const issueMessage = ({ field, code }: DraftIssue, fieldLength: number): string 
   if (field === "receiver") {
     return passLabels.receiverRequired;
   }
+  if (field === "passer.observedJersey" || field === "receiver.observedJersey") {
+    return code === "not_integer" ? rushLabels.wholeNumber : rushLabels.jerseyRange;
+  }
   if (code === "not_integer") {
     return rushLabels.wholeNumber;
   }
@@ -72,20 +122,70 @@ const PlayerOptions = ({ roster }: { readonly roster: readonly RosterEntry[] }) 
     </option>
   ));
 
+const JerseyField = ({
+  id,
+  label,
+  value,
+  attributes,
+  error,
+  onChange,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly attributes?: ReturnType<typeof fieldValidation>["attributes"];
+  readonly error?: ReturnType<typeof fieldValidation>["error"];
+  readonly onChange: (value: string) => void;
+}) => (
+  <>
+    <label htmlFor={id}>{label}</label>
+    <input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      className={controlClass}
+      value={value}
+      {...attributes}
+      onChange={(event) => onChange(event.target.value)}
+    />
+    {error}
+  </>
+);
+
 /** The pass form; it takes focus when it opens and shows the fields of the selected outcome. */
 export const PassEntry = ({
   id,
   roster,
   fieldLength,
-  savePlay,
+  save,
+  onSaved,
+  initial = emptyFields,
+  context = newPlayContext,
+  submitLabel = rushLabels.save,
+  blocked = false,
+  onAttempt,
+  extra,
 }: {
   readonly id: string;
   readonly roster: readonly RosterEntry[];
   readonly fieldLength: number;
-  readonly savePlay: CaptureService["savePlay"];
+  readonly save: (draft: PlayDraft) => Promise<{
+    readonly ok: boolean;
+    readonly issues?: readonly DraftIssue[];
+  }>;
+  /** Called after the play is saved; the parent closes the form, which discards its input. */
+  readonly onSaved: () => void;
+  readonly initial?: PassFields;
+  readonly context?: DraftContext;
+  readonly submitLabel?: string;
+  /** A parent-owned rule that stops a valid draft from being saved, such as a missing reason. */
+  readonly blocked?: boolean;
+  readonly onAttempt?: () => void;
+  /** Extra form content shown before the save button. */
+  readonly extra?: ReactNode;
 }) => {
-  const [fields, setFields] = useState(emptyFields);
-  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, savePlay);
+  const [fields, setFields] = useState(initial);
+  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, save);
   const passerRef = useRef<HTMLSelectElement>(null);
   const fieldId = useId();
 
@@ -96,7 +196,9 @@ export const PassEntry = ({
   const validation = (field: DraftIssue["field"]) =>
     fieldValidation(issues, field, fieldId, (issue) => issueMessage(issue, fieldLength));
   const passerError = validation("passer");
+  const passerJerseyError = validation("passer.observedJersey");
   const receiverError = validation("receiver");
+  const receiverJerseyError = validation("receiver.observedJersey");
   const yardsError = validation("yards");
   const complete = fields.outcome === "complete";
 
@@ -106,9 +208,10 @@ export const PassEntry = ({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(toDraft(fields)).then((saved) => {
+        onAttempt?.();
+        void submit(toDraft(fields, context), blocked).then((saved) => {
           if (saved) {
-            setFields(emptyFields);
+            onSaved();
           }
         });
       }}
@@ -136,12 +239,22 @@ export const PassEntry = ({
             className={controlClass}
             value={fields.passer}
             {...passerError.attributes}
-            onChange={(event) => setFields({ ...fields, passer: event.target.value })}
+            onChange={(event) =>
+              setFields({ ...fields, passer: event.target.value, passerJersey: "" })
+            }
           >
             <option value="">{passLabels.noPlayer}</option>
             <PlayerOptions roster={roster} />
           </select>
           {passerError.error}
+          <JerseyField
+            id={`${fieldId}-passer-jersey`}
+            label={passLabels.passerJersey}
+            value={fields.passerJersey}
+            attributes={passerJerseyError.attributes}
+            error={passerJerseyError.error}
+            onChange={(passerJersey) => setFields({ ...fields, passerJersey, passer: "" })}
+          />
         </div>
         {complete && (
           <>
@@ -152,12 +265,24 @@ export const PassEntry = ({
                 className={controlClass}
                 value={fields.receiver}
                 {...receiverError.attributes}
-                onChange={(event) => setFields({ ...fields, receiver: event.target.value })}
+                onChange={(event) =>
+                  setFields({ ...fields, receiver: event.target.value, receiverJersey: "" })
+                }
               >
                 <option value="">{passLabels.noPlayer}</option>
                 <PlayerOptions roster={roster} />
               </select>
               {receiverError.error}
+              <JerseyField
+                id={`${fieldId}-receiver-jersey`}
+                label={passLabels.receiverJersey}
+                value={fields.receiverJersey}
+                attributes={receiverJerseyError.attributes}
+                error={receiverJerseyError.error}
+                onChange={(receiverJersey) =>
+                  setFields({ ...fields, receiverJersey, receiver: "" })
+                }
+              />
             </div>
             <div>
               <label htmlFor={`${fieldId}-yards`}>{passLabels.yards}</label>
@@ -198,8 +323,9 @@ export const PassEntry = ({
             {passLabels.spike}
           </label>
         )}
+        {extra}
         <button type="submit" className={actionClass}>
-          {rushLabels.save}
+          {submitLabel}
         </button>
       </fieldset>
       {saveFailed && (
