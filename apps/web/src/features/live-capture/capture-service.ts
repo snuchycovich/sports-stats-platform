@@ -10,14 +10,47 @@ import type {
 
 type SaveResult =
   | { readonly ok: true }
-  | Extract<CreatePlayObservationResult, { readonly ok: false }>;
+  | Extract<CreatePlayObservationResult, { readonly ok: false }>
+  | { readonly ok: false; readonly code: "write_failed" };
 
 type CorrectionResult =
   | SaveResult
   | { readonly ok: false; readonly code: "play_not_found" | "reason_required" };
 
 /** A retained revision, with the reason of its correction. Local metadata, not part of the payload. */
-type RevisionEntry = PlayRevision & { readonly reason?: string };
+export type RevisionEntry = PlayRevision & { readonly reason?: string };
+
+/** The first revision of a new play; the fixed-width order key keeps append order as a string. */
+export const newPlayRevision = (
+  gameId: string,
+  sequence: number,
+  observation: PlayRevision["observation"],
+): PlayRevision => ({
+  playId: `${gameId}-play-${sequence}`,
+  gameId,
+  orderKey: String(sequence).padStart(16, "0"),
+  revision: 1,
+  payloadVersion: 1,
+  captureCompleteness: "minimal",
+  reviewStatus: "draft",
+  observation,
+});
+
+/** The next revision of a play; a recorded observed context carries over to it. */
+export const correctedRevision = (
+  play: PlayRevision,
+  observation: PlayRevision["observation"],
+): PlayRevision => {
+  const { observedContext } = play.observation;
+  return {
+    ...play,
+    revision: play.revision + 1,
+    observation: {
+      ...observation,
+      ...(observedContext === undefined ? {} : { observedContext }),
+    },
+  };
+};
 
 /** Capture operations for one game. See docs/github-issues/018-capture-service-port.md. */
 export type CaptureService = {
@@ -59,18 +92,7 @@ export const createInMemoryCaptureService = (
         return result;
       }
 
-      const sequence = history.length + 1;
-      return append({
-        playId: `${setup.gameId}-play-${sequence}`,
-        gameId: setup.gameId,
-        // Fixed width keeps append order when order keys are compared as strings.
-        orderKey: String(sequence).padStart(16, "0"),
-        revision: 1,
-        payloadVersion: 1,
-        captureCompleteness: "minimal",
-        reviewStatus: "draft",
-        observation: result.observation,
-      });
+      return append(newPlayRevision(setup.gameId, history.length + 1, result.observation));
     },
     correctPlay: async (playId, draft, reason) => {
       const trimmedReason = reason.trim();
@@ -87,15 +109,7 @@ export const createInMemoryCaptureService = (
         return { ok: false, code: "play_not_found" };
       }
 
-      const { observedContext } = play.observation;
-      const corrected: PlayRevision = {
-        ...play,
-        revision: play.revision + 1,
-        observation: {
-          ...result.observation,
-          ...(observedContext === undefined ? {} : { observedContext }),
-        },
-      };
+      const corrected = correctedRevision(play, result.observation);
       reasons.set(reasonKey(corrected), trimmedReason);
       return append(corrected);
     },
