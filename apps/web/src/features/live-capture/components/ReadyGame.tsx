@@ -4,9 +4,11 @@ import type { CaptureService } from "../capture-service";
 import type { LoadedGame } from "../game-package/load-game";
 import { labels, rushLabels, statsLabels } from "../labels";
 import type { CaptureScreenProps } from "../types/capture-screen-props";
+import { playSide } from "../format-stats";
 import { EngineIssues } from "./EngineIssues";
 import { PlayEntry } from "./PlayEntry";
 import { RecentPlays } from "./RecentPlays";
+import { ReviewEntry } from "./ReviewEntry";
 import { SituationList } from "./SituationList";
 import { StatisticsTables } from "./StatisticsTables";
 
@@ -19,6 +21,17 @@ export const ReadyGame = ({
     readonly plays: readonly PlayRevision[];
   }>({ output: game.output, plays: [] });
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [reviewedId, setReviewedId] = useState<string>();
+
+  const refresh = async (service: CaptureService): Promise<void> => {
+    try {
+      const [plays, projection] = await Promise.all([service.listPlays(), service.getProjection()]);
+      setSnapshot({ plays, output: projection });
+      setRefreshFailed(false);
+    } catch {
+      setRefreshFailed(true);
+    }
+  };
 
   const savePlay: CaptureService["savePlay"] | undefined =
     captureService === undefined
@@ -26,16 +39,18 @@ export const ReadyGame = ({
       : async (draft) => {
           const result = await captureService.savePlay(draft);
           if (result.ok) {
-            try {
-              const [plays, projection] = await Promise.all([
-                captureService.listPlays(),
-                captureService.getProjection(),
-              ]);
-              setSnapshot({ plays, output: projection });
-              setRefreshFailed(false);
-            } catch {
-              setRefreshFailed(true);
-            }
+            await refresh(captureService);
+          }
+          return result;
+        };
+
+  const correctPlay: CaptureService["correctPlay"] | undefined =
+    captureService === undefined
+      ? undefined
+      : async (playId, draft, reason) => {
+          const result = await captureService.correctPlay(playId, draft, reason);
+          if (result.ok) {
+            await refresh(captureService);
           }
           return result;
         };
@@ -43,6 +58,8 @@ export const ReadyGame = ({
   const { output, plays } = snapshot;
   const { situation } = output;
   const possession = situation?.possession ?? game.setup.startingContext.possession;
+  const reviewedIndex = plays.findIndex((play) => play.playId === reviewedId);
+  const reviewed = plays[reviewedIndex];
   return (
     <>
       <p
@@ -86,8 +103,27 @@ export const ReadyGame = ({
           ) : (
             <section aria-label={rushLabels.recentPlays}>
               <h2 className="text-xl font-semibold">{rushLabels.recentPlays}</h2>
-              <RecentPlays setup={game.setup} plays={plays} output={output} />
+              <RecentPlays
+                setup={game.setup}
+                plays={plays}
+                output={output}
+                onReview={setReviewedId}
+              />
             </section>
+          )}
+          {reviewed !== undefined && correctPlay !== undefined && captureService !== undefined && (
+            <ReviewEntry
+              key={reviewed.playId}
+              setup={game.setup}
+              output={output}
+              play={reviewed}
+              playNumber={reviewedIndex + 1}
+              roster={game.setup.rosters[playSide(reviewed, output) ?? possession].entries}
+              fieldLength={game.ruleset.fieldLength}
+              correctPlay={correctPlay}
+              listRevisions={captureService.listRevisions}
+              onClose={() => setReviewedId(undefined)}
+            />
           )}
           {refreshFailed && (
             <p role="alert" className="text-error">

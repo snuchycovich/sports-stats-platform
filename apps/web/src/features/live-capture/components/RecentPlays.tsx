@@ -6,10 +6,14 @@ import type {
   PlayerAttribution,
   TeamSide,
 } from "@stats/domain";
-import { attributionName } from "../format-stats";
-import { passLabels, rushLabels, statsLabels } from "../labels";
+import { attributionName, playSide } from "../format-stats";
+import { passLabels, reviewLabels, rushLabels, statsLabels } from "../labels";
 
-const summaryOf = (setup: GameSetup, side: TeamSide | undefined, observation: PlayObservation) => {
+export const describePlay = (
+  setup: GameSetup,
+  side: TeamSide | undefined,
+  observation: PlayObservation,
+) => {
   const name = (attribution: PlayerAttribution) => attributionName(setup, side, attribution);
   switch (observation.outcome) {
     case "rush": {
@@ -38,23 +42,34 @@ export const RecentPlays = ({
   setup,
   plays,
   output,
+  onReview,
 }: {
   readonly setup: GameSetup;
   readonly plays: readonly PlayRevision[];
   readonly output: EngineOutput;
+  readonly onReview?: (playId: string) => void;
 }) => (
   <ul aria-label={rushLabels.recentPlays} className="space-y-1">
-    {plays.map(({ playId, observation }) => {
-      const side =
-        observation.observedContext?.possession ??
-        output.plays.find((result) => result.playId === playId)?.before?.possession;
+    {plays.map((play, index) => {
       const unresolved = output.issues.some(
-        (issue) => issue.playId === playId && issue.code === "unresolved_identity",
+        (issue) => issue.playId === play.playId && issue.code === "unresolved_identity",
       );
       return (
-        <li key={playId}>
-          {summaryOf(setup, side, observation)}
-          {unresolved && ` · ${statsLabels.unresolvedFlag}`}
+        <li key={play.playId} className="flex flex-wrap items-center gap-2">
+          <span>
+            {describePlay(setup, playSide(play, output), play.observation)}
+            {unresolved && ` · ${statsLabels.unresolvedFlag}`}
+          </span>{" "}
+          {onReview !== undefined && (
+            <button
+              type="button"
+              aria-label={reviewLabels.reviewPlay(index + 1)}
+              className="min-h-touch min-w-touch rounded border border-gray-500 px-3"
+              onClick={() => onReview(play.playId)}
+            >
+              {reviewLabels.review}
+            </button>
+          )}
         </li>
       );
     })}

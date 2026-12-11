@@ -63,7 +63,7 @@ export const PlayEntry = ({
           id={RUSH_FORM_ID}
           roster={roster}
           fieldLength={fieldLength}
-          savePlay={savePlay}
+          save={savePlay}
           onSaved={closeEntry}
         />
       )}
@@ -72,7 +72,7 @@ export const PlayEntry = ({
           id={PASS_FORM_ID}
           roster={roster}
           fieldLength={fieldLength}
-          savePlay={savePlay}
+          save={savePlay}
           onSaved={closeEntry}
         />
       )}

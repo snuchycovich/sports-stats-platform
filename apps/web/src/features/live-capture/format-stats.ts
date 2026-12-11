@@ -1,5 +1,7 @@
 import type {
+  EngineOutput,
   GameSetup,
+  PlayRevision,
   PassingLine,
   PlayerAttribution,
   ReceivingLine,
@@ -50,3 +52,8 @@ export const subjectName = (setup: GameSetup, side: TeamSide, subject: StatSubje
       return statsLabels.unresolvedLine(subject.observedJersey);
   }
 };
+
+/** The team that ran a play: its recorded possession, else the one the engine calculated. */
+export const playSide = (play: PlayRevision, output: EngineOutput): TeamSide | undefined =>
+  play.observation.observedContext?.possession ??
+  output.plays.find((result) => result.playId === play.playId)?.before?.possession;

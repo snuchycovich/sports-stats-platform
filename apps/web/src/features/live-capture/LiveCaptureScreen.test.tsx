@@ -1,13 +1,18 @@
 import type { ContractIssue } from "@stats/contracts";
-import { PROTOTYPE_RULESET, calculateGame } from "@stats/domain";
-import type { PlayDraft } from "@stats/domain";
+import {
+  PROTOTYPE_RULESET,
+  calculateGame,
+  createPlayObservation,
+  selectCurrentPlays,
+} from "@stats/domain";
+import type { ObservedContext, PlayDraft, PlayRevision } from "@stats/domain";
 import { referenceGameSetup } from "@stats/test-fixtures";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInMemoryCaptureService } from "./capture-service";
 import type { CaptureService } from "./capture-service";
 import type { LoadedGame } from "./game-package/load-game";
-import { labels } from "./labels";
+import { labels, statsLabels } from "./labels";
 import { LiveCaptureScreen } from "./LiveCaptureScreen";
 
 const deepFreeze = <T,>(value: T): T => {
@@ -1113,5 +1118,344 @@ describe("LiveCaptureScreen unresolved pass participants", () => {
     const issues = within(screen.getByRole("list", { name: "Issues" })).getAllByRole("listitem");
     expect(issues).toHaveLength(1);
     expect(issues[0]?.textContent).toMatch(/play 1.*unresolved/i);
+  });
+});
+
+describe("LiveCaptureScreen review and correction", () => {
+  const mount = (service: CaptureService) =>
+    render(<LiveCaptureScreen game={ready} captureService={service} />);
+  const mountSpied = () => {
+    const base = createInMemoryCaptureService(referenceGameSetup, PROTOTYPE_RULESET);
+    const correctPlay = vi.fn<CaptureService["correctPlay"]>((playId, draft, reason) =>
+      base.correctPlay(playId, draft, reason),
+    );
+    const service: CaptureService = { ...base, correctPlay };
+    mount(service);
+    return { service, correctPlay };
+  };
+
+  const clickButton = (name: string) =>
+    act(async () => {
+      screen.getByRole("button", { name }).click();
+    });
+  const panel = () => screen.getByRole("region", { name: /^review play/i });
+  const inPanel = (label: string) => within(panel()).getByLabelText(label);
+  const setField = (label: string, value: string) =>
+    fireEvent.change(inPanel(label), { target: { value } });
+  const chooseIn = (label: string, text: RegExp) => {
+    const select = inPanel(label);
+    const option = within(select).getByRole("option", { name: text });
+    if (!(option instanceof HTMLOptionElement)) {
+      throw new Error(`Expected ${label} to list ${text} as a native option`);
+    }
+    fireEvent.change(select, { target: { value: option.value } });
+  };
+  const optionNames = (label: string) =>
+    within(inPanel(label))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+  const reopen = () => {
+    if (screen.queryByRole("region", { name: /^review play/i }) === null) {
+      fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+    }
+  };
+
+  const recordUnresolvedRush = async (jersey: string, yards: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Rush" }));
+    fireEvent.change(screen.getByLabelText("Unresolved jersey number"), {
+      target: { value: jersey },
+    });
+    fireEvent.change(screen.getByLabelText("Rushing yards"), { target: { value: yards } });
+    await clickButton("Save play");
+  };
+  const recordCompletion = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    for (const [label, text] of [
+      ["Passer", /home quarterback/i],
+      ["Receiver", /home receiver 81/i],
+    ] as const) {
+      const select = screen.getByLabelText(label);
+      const option = within(select).getByRole("option", { name: text });
+      if (option instanceof HTMLOptionElement) {
+        fireEvent.change(select, { target: { value: option.value } });
+      }
+    }
+    fireEvent.change(screen.getByLabelText("Passing yards"), { target: { value: "12" } });
+    await clickButton("Save play");
+  };
+  const reasonField = () => inPanel("Correction reason");
+  const recentRows = () =>
+    within(screen.getByRole("list", { name: "Recent plays" }))
+      .getAllByRole("listitem")
+      .map((row) => row.textContent ?? "");
+
+  it("opens a saved rush from Recent plays with its current values", async () => {
+    mountSpied();
+    await recordUnresolvedRush("33", "4");
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+
+    expect(panel()).toBeTruthy();
+    expect(inPanel("Ball carrier")).toHaveProperty("value", "");
+    expect(inPanel("Unresolved jersey number")).toHaveProperty("value", "33");
+    expect(inPanel("Rushing yards")).toHaveProperty("value", "4");
+    expect(reasonField()).toHaveProperty("value", "");
+  });
+
+  it("opens a saved pass from Recent plays with its current values", async () => {
+    mountSpied();
+    await recordCompletion();
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+
+    expect(inPanel("Passer")).toHaveProperty("value", "home-7");
+    expect(inPanel("Receiver")).toHaveProperty("value", "home-81");
+    expect(inPanel("Passing yards")).toHaveProperty("value", "12");
+  });
+
+  it("offers only the roster of the team that ran the play when resolving a jersey", async () => {
+    mountSpied();
+    await recordUnresolvedRush("33", "4");
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+
+    expect(optionNames("Ball carrier")).toStrictEqual([
+      "Select a player",
+      "#7 Home quarterback",
+      "#22 Home running back",
+      "#81 Home receiver 81",
+      "#85 Home receiver 85",
+    ]);
+  });
+
+  it.each([
+    { name: "a blank reason", yards: "9", reason: "  ", invalid: "Correction reason" },
+    { name: "fractional yards", yards: "1.5", reason: "Wrong yardage", invalid: "Rushing yards" },
+  ])("rejects $name on its field without calling correctPlay", async (edit) => {
+    const { correctPlay } = mountSpied();
+    await recordUnresolvedRush("33", "4");
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+    chooseIn("Ball carrier", /home running back/i);
+    setField("Rushing yards", edit.yards);
+    setField("Correction reason", edit.reason);
+    await clickButton("Save correction");
+
+    const field = inPanel(edit.invalid);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toMatch(/.+/);
+    expect(inPanel("Rushing yards")).toHaveProperty("value", edit.yards);
+    expect(reasonField()).toHaveProperty("value", edit.reason);
+    expect(correctPlay).not.toHaveBeenCalled();
+    expect(recentRows()).toHaveLength(1);
+  });
+
+  it("corrects the same play and updates its provisional statistics", async () => {
+    const { service, correctPlay } = mountSpied();
+    await recordUnresolvedRush("33", "4");
+    const [original] = await service.listPlays();
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+    chooseIn("Ball carrier", /home running back/i);
+    setField("Rushing yards", "9");
+    setField("Correction reason", "  Identified the runner  ");
+    await clickButton("Save correction");
+
+    expect(correctPlay).toHaveBeenCalledExactlyOnceWith(
+      original?.playId,
+      {
+        family: "rush",
+        period: 1,
+        ballCarrier: { kind: "identified", playerId: "home-22" },
+        yards: 9,
+      },
+      expect.stringMatching(/^\s*Identified the runner\s*$/),
+    );
+    await waitFor(() => {
+      expect(recentRows()).toHaveLength(1);
+      expect(recentRows()[0]).toContain("#22 Home running back");
+      expect(recentRows()[0]).toContain("9 yards");
+      expect(recentRows()[0]).not.toContain("#33");
+    });
+    expect(await service.listPlays()).toMatchObject([
+      { playId: original?.playId, orderKey: original?.orderKey, revision: 2 },
+    ]);
+    const team = within(screen.getByRole("table", { name: "Team totals" }));
+    expect(team.getByRole("row", { name: /Reference Home/ }).textContent).toContain("1 for 9");
+    const players = within(screen.getByRole("table", { name: "Reference Home players" }));
+    expect(players.getAllByRole("row").map((row) => row.textContent ?? "")).toStrictEqual([
+      expect.stringContaining("Player"),
+      expect.stringMatching(/^#22 Home running back1 for 9/),
+    ]);
+    expect(screen.queryByRole("list", { name: "Issues" })).toBeNull();
+  });
+
+  it("shows the original and corrected revisions with the reason on the correction", async () => {
+    const { service } = mountSpied();
+    await recordUnresolvedRush("33", "4");
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+    chooseIn("Ball carrier", /home running back/i);
+    setField("Rushing yards", "9");
+    setField("Correction reason", "Wrong yardage");
+    await clickButton("Save correction");
+    await waitFor(() => expect(recentRows()[0]).toContain("9 yards"));
+    reopen();
+
+    const history = within(screen.getByRole("list", { name: "Revision history" })).getAllByRole(
+      "listitem",
+    );
+    expect(history).toHaveLength(2);
+    expect(history[0]?.textContent).toContain("Revision 1");
+    expect(history[0]?.textContent).toContain("#33");
+    expect(history[0]?.textContent).toContain("4 yards");
+    expect(history[0]?.textContent).not.toContain("Wrong yardage");
+    expect(history[1]?.textContent).toContain("Revision 2");
+    expect(history[1]?.textContent).toContain("9 yards");
+    expect(history[1]?.textContent).toContain("Wrong yardage");
+
+    const [play] = await service.listPlays();
+    const revisions = await service.listRevisions(play?.playId ?? "");
+    expect(JSON.parse(JSON.stringify(revisions))).toStrictEqual(revisions);
+  });
+
+  it("shows the same review history for the same corrections on every run", async () => {
+    const texts: string[][] = [];
+    for (const _ of [1, 2]) {
+      mountSpied();
+      await recordUnresolvedRush("33", "4");
+      fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+      chooseIn("Ball carrier", /home running back/i);
+      setField("Rushing yards", "9");
+      setField("Correction reason", "Wrong yardage");
+      await clickButton("Save correction");
+      await waitFor(() => expect(recentRows()[0]).toContain("9 yards"));
+      reopen();
+      texts.push(
+        within(screen.getByRole("list", { name: "Revision history" }))
+          .getAllByRole("listitem")
+          .map((item) => item.textContent ?? ""),
+      );
+      cleanup();
+    }
+
+    expect(texts[1]).toStrictEqual(texts[0]);
+    expect(Object.isFrozen(ready)).toBe(true);
+  });
+
+  describe("when a correction contradicts a later recorded context", () => {
+    const laterContext: ObservedContext = deepFreeze({
+      possession: "home",
+      down: 2,
+      distance: 6,
+      ballPosition: { side: "own", yardLine: 29 },
+    });
+
+    /** A service over the real domain engine; the second play carries a recorded context. */
+    const contextService = (): CaptureService => {
+      const history: PlayRevision[] = [];
+      const reasons = new Map<string, string>();
+      const options = { fieldLength: PROTOTYPE_RULESET.fieldLength };
+      return {
+        savePlay: async (draft) => {
+          const result = createPlayObservation(draft, options);
+          if (!result.ok) {
+            return result;
+          }
+          const sequence = history.length + 1;
+          history.push({
+            playId: `context-play-${sequence}`,
+            gameId: referenceGameSetup.gameId,
+            orderKey: String(sequence).padStart(4, "0"),
+            revision: 1,
+            payloadVersion: 1,
+            captureCompleteness: "complete",
+            reviewStatus: "confirmed",
+            observation: {
+              ...result.observation,
+              ...(sequence === 2 ? { observedContext: laterContext } : {}),
+            },
+          });
+          return { ok: true };
+        },
+        correctPlay: async (playId, draft, reason) => {
+          const result = createPlayObservation(draft, options);
+          const play = selectCurrentPlays(history).find((entry) => entry.playId === playId);
+          if (!result.ok) {
+            return result;
+          }
+          if (play === undefined) {
+            return { ok: false, code: "play_not_found" };
+          }
+          const corrected = {
+            ...play,
+            revision: play.revision + 1,
+            observation: {
+              ...result.observation,
+              ...(play.observation.observedContext === undefined
+                ? {}
+                : { observedContext: play.observation.observedContext }),
+            },
+          };
+          reasons.set(`${playId}:${corrected.revision}`, reason.trim());
+          history.push(corrected);
+          return { ok: true };
+        },
+        listPlays: async () => selectCurrentPlays(history),
+        listRevisions: async (playId) =>
+          history
+            .filter((revision) => revision.playId === playId)
+            .map((revision) => {
+              const reason = reasons.get(`${playId}:${revision.revision}`);
+              return reason === undefined ? revision : { ...revision, reason };
+            }),
+        getProjection: async () =>
+          calculateGame(
+            { setup: referenceGameSetup, plays: selectCurrentPlays(history) },
+            PROTOTYPE_RULESET,
+          ),
+      };
+    };
+
+    const recordRoster = async (yards: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Rush" }));
+      const select = screen.getByLabelText("Ball carrier");
+      const option = within(select).getByRole("option", { name: /home running back/i });
+      if (option instanceof HTMLOptionElement) {
+        fireEvent.change(select, { target: { value: option.value } });
+      }
+      fireEvent.change(screen.getByLabelText("Rushing yards"), { target: { value: yards } });
+      await clickButton("Save play");
+    };
+
+    it("flags the later play and leaves its observation intact", async () => {
+      const service = contextService();
+      mount(service);
+      await recordRoster("4");
+      await recordRoster("3");
+      await waitFor(() => expect(recentRows()).toHaveLength(2));
+      expect(screen.queryByRole("list", { name: "Issues" })).toBeNull();
+      const [, laterBefore] = await service.listPlays();
+      const laterSnapshot = structuredClone(laterBefore);
+
+      fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+      setField("Rushing yards", "9");
+      setField("Correction reason", "Spot corrected");
+      await clickButton("Save correction");
+
+      const issues = await screen.findByRole("list", { name: "Issues" });
+      const items = within(issues).getAllByRole("listitem");
+      expect(items).toHaveLength(1);
+      expect(items[0]?.textContent).toMatch(/play 2/i);
+      expect(items[0]?.textContent).toContain(
+        statsLabels.issueDescriptions.inconsistent_consequence,
+      );
+      const projection = await service.getProjection();
+      expect(projection.issues).toStrictEqual([
+        { code: "inconsistent_consequence", playId: laterBefore?.playId },
+      ]);
+
+      const [firstAfter, laterAfter] = await service.listPlays();
+      expect(laterAfter).toStrictEqual(laterSnapshot);
+      expect(laterAfter?.observation.observedContext).toStrictEqual(laterContext);
+      expect(laterAfter?.revision).toBe(1);
+      expect(firstAfter?.revision).toBe(2);
+      expect(await service.listRevisions(laterAfter?.playId ?? "")).toHaveLength(1);
+      expect(recentRows()[1]).toContain("3 yards");
+    });
   });
 });
