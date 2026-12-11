@@ -12,13 +12,24 @@ type SaveResult =
   | { readonly ok: true }
   | Extract<CreatePlayObservationResult, { readonly ok: false }>;
 
-type CorrectionResult = SaveResult | { readonly ok: false; readonly code: "play_not_found" };
+type CorrectionResult =
+  | SaveResult
+  | { readonly ok: false; readonly code: "play_not_found" | "reason_required" };
+
+/** A retained revision, with the reason of its correction. Local metadata, not part of the payload. */
+type RevisionEntry = PlayRevision & { readonly reason?: string };
 
 /** Capture operations for one game. See docs/github-issues/018-capture-service-port.md. */
 export type CaptureService = {
   readonly savePlay: (draft: PlayDraft) => Promise<SaveResult>;
-  readonly correctPlay: (playId: string, draft: PlayDraft) => Promise<CorrectionResult>;
+  readonly correctPlay: (
+    playId: string,
+    draft: PlayDraft,
+    reason: string,
+  ) => Promise<CorrectionResult>;
   readonly listPlays: () => Promise<readonly PlayRevision[]>;
+  /** Every revision of one play, ordered by revision; empty for an unknown play. */
+  readonly listRevisions: (playId: string) => Promise<readonly RevisionEntry[]>;
   readonly getProjection: () => Promise<EngineOutput>;
 };
 
@@ -28,6 +39,8 @@ export const createInMemoryCaptureService = (
   ruleset: Ruleset,
 ): CaptureService => {
   const history: PlayRevision[] = [];
+  const reasons = new Map<string, string>();
+  const reasonKey = ({ playId, revision }: PlayRevision): string => `${playId}:${revision}`;
   let current: readonly PlayRevision[] = [];
   let projection = calculateGame({ setup, plays: current }, ruleset);
   const validation = { fieldLength: ruleset.fieldLength };
@@ -59,7 +72,11 @@ export const createInMemoryCaptureService = (
         observation: result.observation,
       });
     },
-    correctPlay: async (playId, draft) => {
+    correctPlay: async (playId, draft, reason) => {
+      const trimmedReason = reason.trim();
+      if (trimmedReason === "") {
+        return { ok: false, code: "reason_required" };
+      }
       const result = createPlayObservation(draft, validation);
       if (!result.ok) {
         return result;
@@ -70,13 +87,27 @@ export const createInMemoryCaptureService = (
         return { ok: false, code: "play_not_found" };
       }
 
-      return append({
+      const { observedContext } = play.observation;
+      const corrected: PlayRevision = {
         ...play,
         revision: play.revision + 1,
-        observation: result.observation,
-      });
+        observation: {
+          ...result.observation,
+          ...(observedContext === undefined ? {} : { observedContext }),
+        },
+      };
+      reasons.set(reasonKey(corrected), trimmedReason);
+      return append(corrected);
     },
     listPlays: async () => current,
+    listRevisions: async (playId) =>
+      history
+        .filter((revision) => revision.playId === playId)
+        .sort((a, b) => a.revision - b.revision)
+        .map((revision) => {
+          const reason = reasons.get(reasonKey(revision));
+          return reason === undefined ? revision : { ...revision, reason };
+        }),
     getProjection: async () => projection,
   };
 };
