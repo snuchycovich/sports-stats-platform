@@ -37,7 +37,7 @@ The capture interface is a React/Vite PWA, styled with Tailwind CSS and design t
 
 The web app groups feature code under `apps/web/src/features/`. Each feature keeps its `<FeatureName>Screen.tsx` and public `index.ts` at the feature root, and its private view components in `components/`. The router imports from feature barrels and composes services outside the screens. App-wide UI and utilities belong in `apps/web/src/shared/`.
 
-HTTP carries commands and reads. Public views begin with periodic refresh. Add Server-Sent Events only when lower update latency is demonstrated; reconnection must still recover missed changes from a cursor or fresh snapshot.
+HTTP carries writes and reads through a resource-oriented API; the web outbox maps its commands to it, see [ADR-007](../adr/ADR-007-resource-oriented-play-api.md). Public views begin with periodic refresh. Add Server-Sent Events only when lower update latency is demonstrated; reconnection must still recover missed changes from a cursor or fresh snapshot.
 
 CPU-heavy or long-running calculations must not block the API process. Introduce separate workers, bounded concurrency, and eventually a queue only after measurements justify them. Go, distributed caches, brokers, and microservices are not first-delivery requirements.
 
