@@ -47,7 +47,7 @@ export type {
   RushSegment,
 } from "./play-observation";
 export { creditPlay, identityIssueNeeded } from "./play-credits";
-export { createPlayObservation, validatePlayDraft } from "./play-draft";
+export { createPlayObservation, validatePlayDraft, yardsWithinField } from "./play-draft";
 export type {
   CreatePlayObservationResult,
   DraftField,

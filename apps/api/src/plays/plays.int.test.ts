@@ -4,8 +4,13 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { parsePlayRevision } from "@stats/contracts";
 import type { ContractIssue, GamePackage } from "@stats/contracts";
-import { PROTOTYPE_RULESET, calculateGame } from "@stats/domain";
-import type { PlayRevision } from "@stats/domain";
+import {
+  PROTOTYPE_RULESET,
+  calculateGame,
+  createPlayObservation,
+  validatePlayDraft,
+} from "@stats/domain";
+import type { PlayDraft, PlayObservation, PlayRevision, PlayerAttribution } from "@stats/domain";
 import { referenceGameBeforeCorrection, referenceGameSetup } from "@stats/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../app";
@@ -70,6 +75,56 @@ const invalidPlays: readonly {
   },
 ];
 
+const quarterback: PlayerAttribution = { kind: "identified", playerId: "home-7" };
+const runningBack: PlayerAttribution = { kind: "identified", playerId: "home-22" };
+const receiver: PlayerAttribution = { kind: "identified", playerId: "home-81" };
+
+/** A play as the browser captures it: a draft and the observation built from the same values. */
+type YardageCase = {
+  readonly name: string;
+  readonly draft: PlayDraft;
+  readonly observation: PlayObservation;
+};
+
+const rushCase = (yards: number): YardageCase => ({
+  name: `a rush of ${yards} yards`,
+  draft: { family: "rush", period: 1, ballCarrier: runningBack, yards },
+  observation: {
+    family: "rush",
+    outcome: "rush",
+    period: 1,
+    segments: [{ kind: "rush", ballCarrier: runningBack, yards }],
+  },
+});
+
+const completePassCase = (yards: number): YardageCase => ({
+  name: `a completed pass of ${yards} yards`,
+  draft: { family: "pass", outcome: "complete", period: 1, passer: quarterback, receiver, yards },
+  observation: {
+    family: "pass",
+    outcome: "complete",
+    period: 1,
+    segments: [{ kind: "reception", passer: quarterback, receiver, yards }],
+  },
+});
+
+const yardageLimit = PROTOTYPE_RULESET.fieldLength - 1;
+const draftOptions = { fieldLength: PROTOTYPE_RULESET.fieldLength };
+
+const atTheLimit: readonly YardageCase[] = [
+  rushCase(yardageLimit),
+  rushCase(-yardageLimit),
+  completePassCase(yardageLimit),
+];
+
+const beyondTheLimit: readonly YardageCase[] = [
+  rushCase(yardageLimit + 1),
+  rushCase(-(yardageLimit + 1)),
+  completePassCase(yardageLimit + 1),
+];
+
+const playWith = (observation: PlayObservation): PlayRevision => ({ ...play1, observation });
+
 describe("POST /games/:gameId/plays", () => {
   let app: INestApplication | undefined;
   let baseUrl = "";
@@ -132,6 +187,48 @@ describe("POST /games/:gameId/plays", () => {
 
       expect(response.status).toBe(201);
       expect(await response.json()).toStrictEqual(projectionOf([play1, play2]));
+    });
+  });
+
+  describe.each(atTheLimit)("accepts $name, like the browser", ({ draft, observation }) => {
+    it("returns the projection that includes it", async () => {
+      expect(validatePlayDraft(draft, draftOptions)).toStrictEqual([]);
+      expect(createPlayObservation(draft, draftOptions)).toStrictEqual({ ok: true, observation });
+
+      const response = await create(playWith(observation));
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toStrictEqual(projectionOf([playWith(observation)]));
+    });
+  });
+
+  describe.each(beyondTheLimit)("rejects $name, like the browser", ({ draft, observation }) => {
+    it("with a structured 400 invalid_payload error at the yards", async () => {
+      expect(validatePlayDraft(draft, draftOptions)).toStrictEqual([
+        { code: "out_of_range", field: "yards" },
+      ]);
+      expect(parsePlayRevision(playWith(observation)).ok).toBe(true);
+
+      const response = await create(playWith(observation));
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+      expect(await response.json()).toStrictEqual({
+        error: {
+          code: "invalid_payload",
+          message: expect.stringMatching(/.+/),
+          details: [issue(["observation", "segments", 0, "yards"], "out_of_range")],
+        },
+      });
+    });
+
+    it("and leaves it out of the next successful projection", async () => {
+      await create(playWith(observation));
+
+      const response = await create(play1);
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toStrictEqual(projectionOf([play1]));
     });
   });
 });
