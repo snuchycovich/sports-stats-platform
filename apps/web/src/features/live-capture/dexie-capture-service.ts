@@ -1,0 +1,270 @@
+import type { CaptureCommand, GamePackage } from "@stats/contracts";
+import {
+  calculateGame,
+  createPlayObservation,
+  findRuleset,
+  selectCurrentPlays,
+  summarizeUncertainty,
+} from "@stats/domain";
+import type { PlayDraft, PlayRevision, Ruleset, UncertaintySummary } from "@stats/domain";
+import Dexie from "dexie";
+import type { Table } from "dexie";
+import { correctedRevision, newPlayRevision } from "./capture-service";
+import type { CaptureService, RevisionEntry } from "./capture-service";
+
+/** Whether live capture is still active; it is separate from the validation of the results. */
+type CaptureStatus = "open" | "closed";
+
+type StoredGame = {
+  readonly gameId: string;
+  readonly gamePackage: GamePackage;
+  /** Absent on games prepared before closing existed, which are open. */
+  readonly captureStatus?: CaptureStatus;
+};
+
+type StoredRevision = {
+  readonly gameId: string;
+  readonly playId: string;
+  readonly revision: number;
+  readonly play: PlayRevision;
+  readonly reason?: string;
+};
+
+type StoredCommand = {
+  readonly commandId: string;
+  readonly gameId: string;
+  readonly localSequence: number;
+  readonly command: CaptureCommand;
+};
+
+/**
+ * The local database: prepared games, every play revision, and the outbox of pending commands.
+ * See docs/technical/synchronization.md, "Local-first flow".
+ */
+class CaptureDatabase extends Dexie {
+  readonly games: Table<StoredGame, string>;
+  readonly revisions: Table<StoredRevision, [string, number]>;
+  readonly outbox: Table<StoredCommand, string>;
+
+  constructor(name: string) {
+    super(name);
+    this.version(1).stores({
+      games: "gameId",
+      revisions: "[playId+revision], gameId",
+      outbox: "commandId, gameId",
+    });
+    this.games = this.table("games");
+    this.revisions = this.table("revisions");
+    this.outbox = this.table("outbox");
+  }
+}
+
+export type CaptureStoreOptions = {
+  readonly databaseName: string;
+  readonly deviceId: string;
+  /** Client-generated; distinct from every play ID. */
+  readonly newCommandId: () => string;
+  /** The client timestamp of a command, as an ISO 8601 string. */
+  readonly now: () => string;
+};
+
+export type CaptureStore = {
+  readonly database: CaptureDatabase;
+  readonly prepareGame: (gamePackage: GamePackage) => Promise<void>;
+  readonly loadGamePackage: (gameId: string) => Promise<GamePackage | undefined>;
+  /** Restores a prepared game, or `undefined` when it was never prepared. */
+  readonly openCaptureService: (gameId: string) => Promise<CaptureService | undefined>;
+  /** `undefined` for a game that was never prepared. */
+  readonly getCaptureStatus: (gameId: string) => Promise<CaptureStatus | undefined>;
+  /** Ends live capture; revisions and pending commands are kept, and review stays available. */
+  readonly closeCapture: (gameId: string) => Promise<CloseResult>;
+  /** The unique uncertain plays, counting each pending command's target play. */
+  readonly getUncertaintySummary: (gameId: string) => Promise<UncertaintySummary>;
+  /** Commands not yet acknowledged, in causal (local sequence) order. */
+  readonly listPendingCommands: (gameId: string) => Promise<readonly CaptureCommand[]>;
+  readonly close: () => void;
+};
+
+type CloseResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: "write_failed" | "game_not_found" };
+
+type WriteResult = { readonly ok: true } | { readonly ok: false; readonly code: "write_failed" };
+
+const createService = async (
+  database: CaptureDatabase,
+  options: CaptureStoreOptions,
+  gamePackage: GamePackage,
+  ruleset: Ruleset,
+): Promise<CaptureService> => {
+  const { setup, gameRevision } = gamePackage;
+  const { gameId } = setup;
+  const rows = await database.revisions.where("gameId").equals(gameId).toArray();
+  const history: PlayRevision[] = rows.map(({ play }) => play);
+  const reasons = new Map<string, string>(
+    rows.flatMap(({ playId, revision, reason }) =>
+      reason === undefined ? [] : [[`${playId}:${revision}`, reason]],
+    ),
+  );
+  let localSequence = (await database.outbox.where("gameId").equals(gameId).count()) + 1;
+  let current = selectCurrentPlays(history);
+  let projection = calculateGame({ setup, plays: current }, ruleset);
+  const validation = { fieldLength: ruleset.fieldLength };
+
+  const commit = async (
+    play: PlayRevision,
+    reason: string | undefined,
+    command: CaptureCommand,
+  ): Promise<WriteResult> => {
+    try {
+      await database.transaction("rw", database.revisions, database.outbox, async () => {
+        await database.revisions.add({
+          gameId,
+          playId: play.playId,
+          revision: play.revision,
+          play,
+          ...(reason === undefined ? {} : { reason }),
+        });
+        await database.outbox.add({
+          commandId: command.commandId,
+          gameId,
+          localSequence: command.diagnostics.localSequence,
+          command,
+        });
+      });
+    } catch {
+      return { ok: false, code: "write_failed" };
+    }
+    history.push(play);
+    if (reason !== undefined) {
+      reasons.set(`${play.playId}:${play.revision}`, reason);
+    }
+    current = selectCurrentPlays(history);
+    projection = calculateGame({ setup, plays: current }, ruleset);
+    localSequence += 1;
+    return { ok: true };
+  };
+
+  const envelope = (playId: string) => ({
+    commandId: options.newCommandId(),
+    target: { gameId, playId },
+    diagnostics: { deviceId: options.deviceId, localSequence },
+    clientTimestamp: options.now(),
+    expectedGameRevision: gameRevision,
+  });
+
+  return {
+    savePlay: async (draft: PlayDraft) => {
+      if ((await database.games.get(gameId))?.captureStatus === "closed") {
+        return { ok: false, code: "capture_closed" };
+      }
+      const result = createPlayObservation(draft, validation);
+      if (!result.ok) {
+        return result;
+      }
+      const play = newPlayRevision(gameId, history.length + 1, result.observation);
+      return commit(play, undefined, {
+        ...envelope(play.playId),
+        schemaVersion: 1,
+        commandType: "save_play",
+        payload: { play },
+      });
+    },
+    correctPlay: async (playId, draft, reason) => {
+      const trimmedReason = reason.trim();
+      if (trimmedReason === "") {
+        return { ok: false, code: "reason_required" };
+      }
+      const result = createPlayObservation(draft, validation);
+      if (!result.ok) {
+        return result;
+      }
+      const play = current.find((candidate) => candidate.playId === playId);
+      if (play === undefined) {
+        return { ok: false, code: "play_not_found" };
+      }
+      const corrected = correctedRevision(play, result.observation);
+      return commit(corrected, trimmedReason, {
+        ...envelope(playId),
+        schemaVersion: 1,
+        commandType: "correct_play",
+        expectedPlayRevision: play.revision,
+        payload: { play: corrected, reason: trimmedReason },
+      });
+    },
+    listPlays: async () => current,
+    listRevisions: async (playId): Promise<readonly RevisionEntry[]> =>
+      history
+        .filter((revision) => revision.playId === playId)
+        .sort((a, b) => a.revision - b.revision)
+        .map((revision) => {
+          const reason = reasons.get(`${revision.playId}:${revision.revision}`);
+          return reason === undefined ? revision : { ...revision, reason };
+        }),
+    getProjection: async () => projection,
+  };
+};
+
+/** Opens (and creates, when new) the local capture database. */
+export const openCaptureStore = async (options: CaptureStoreOptions): Promise<CaptureStore> => {
+  const database = new CaptureDatabase(options.databaseName);
+  await database.open();
+
+  const loadGamePackage = async (gameId: string) => (await database.games.get(gameId))?.gamePackage;
+
+  return {
+    database,
+    prepareGame: async (gamePackage) => {
+      await database.games.put({ gameId: gamePackage.setup.gameId, gamePackage });
+    },
+    loadGamePackage,
+    openCaptureService: async (gameId) => {
+      const gamePackage = await loadGamePackage(gameId);
+      const ruleset =
+        gamePackage === undefined ? undefined : findRuleset(gamePackage.setup.versions.ruleset);
+      return gamePackage === undefined || ruleset === undefined
+        ? undefined
+        : createService(database, options, gamePackage, ruleset);
+    },
+    getCaptureStatus: async (gameId) => {
+      const stored = await database.games.get(gameId);
+      return stored === undefined ? undefined : (stored.captureStatus ?? "open");
+    },
+    closeCapture: async (gameId) => {
+      const stored = await database.games.get(gameId);
+      if (stored === undefined) {
+        return { ok: false, code: "game_not_found" };
+      }
+      try {
+        await database.games.put({ ...stored, captureStatus: "closed" });
+      } catch {
+        return { ok: false, code: "write_failed" };
+      }
+      return { ok: true };
+    },
+    getUncertaintySummary: async (gameId) => {
+      const gamePackage = await loadGamePackage(gameId);
+      const ruleset =
+        gamePackage === undefined ? undefined : findRuleset(gamePackage.setup.versions.ruleset);
+      if (gamePackage === undefined || ruleset === undefined) {
+        return summarizeUncertainty({ plays: [], issues: [], deliveryStates: [] });
+      }
+      const rows = await database.revisions.where("gameId").equals(gameId).toArray();
+      const plays = selectCurrentPlays(rows.map(({ play }) => play));
+      const pending = await database.outbox.where("gameId").equals(gameId).toArray();
+      return summarizeUncertainty({
+        plays,
+        issues: calculateGame({ setup: gamePackage.setup, plays }, ruleset).issues,
+        deliveryStates: pending.map(({ command }) => ({
+          playId: command.target.playId,
+          status: "pending",
+        })),
+      });
+    },
+    listPendingCommands: async (gameId) =>
+      (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).map(
+        ({ command }) => command,
+      ),
+    close: () => database.close(),
+  };
+};

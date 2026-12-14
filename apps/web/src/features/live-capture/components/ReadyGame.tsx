@@ -1,11 +1,13 @@
-import type { EngineOutput, PlayRevision } from "@stats/domain";
-import { useState } from "react";
+import type { EngineOutput, PlayRevision, UncertaintySummary } from "@stats/domain";
+import { useCallback, useState } from "react";
 import type { CaptureService } from "../capture-service";
 import type { LoadedGame } from "../game-package/load-game";
-import { labels, rushLabels, statsLabels } from "../labels";
+import { closingLabels, labels, rushLabels, statsLabels } from "../labels";
 import type { CaptureScreenProps } from "../types/capture-screen-props";
 import { playSide } from "../format-stats";
+import { ClosingSummary } from "./ClosingSummary";
 import { EngineIssues } from "./EngineIssues";
+import { actionClass } from "./field-validation";
 import { PlayEntry } from "./PlayEntry";
 import { RecentPlays } from "./RecentPlays";
 import { ReviewEntry } from "./ReviewEntry";
@@ -15,13 +17,50 @@ import { StatisticsTables } from "./StatisticsTables";
 export const ReadyGame = ({
   game,
   captureService,
+  initialPlays = [],
+  closure,
 }: CaptureScreenProps & { readonly game: Extract<LoadedGame, { kind: "ready" }> }) => {
   const [snapshot, setSnapshot] = useState<{
     readonly output: EngineOutput;
     readonly plays: readonly PlayRevision[];
-  }>({ output: game.output, plays: [] });
+  }>({ output: game.output, plays: initialPlays });
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [reviewedId, setReviewedId] = useState<string>();
+
+  const [closed, setClosed] = useState(closure?.closed ?? false);
+  const [closingSummary, setClosingSummary] = useState<UncertaintySummary>();
+  const [closeError, setCloseError] = useState<"summary" | "close">();
+
+  const openClosingSummary = async (): Promise<void> => {
+    if (closure === undefined) {
+      return;
+    }
+    setCloseError(undefined);
+    try {
+      setClosingSummary(await closure.getSummary());
+    } catch {
+      setCloseError("summary");
+    }
+  };
+
+  const confirmClosing = async (): Promise<void> => {
+    if (closure === undefined) {
+      return;
+    }
+    setCloseError(undefined);
+    const closedOk = await closure.close().then(
+      ({ ok }) => ok,
+      () => false,
+    );
+    if (closedOk) {
+      setClosed(true);
+      setClosingSummary(undefined);
+    } else {
+      setCloseError("close");
+    }
+  };
+
+  const closeReview = useCallback(() => setReviewedId(undefined), []);
 
   const refresh = async (service: CaptureService): Promise<void> => {
     try {
@@ -93,11 +132,40 @@ export const ReadyGame = ({
       <EngineIssues issues={output.issues} plays={plays} />
       {savePlay !== undefined && (
         <>
-          <PlayEntry
-            roster={game.setup.rosters[possession].entries}
-            fieldLength={game.ruleset.fieldLength}
-            savePlay={savePlay}
-          />
+          {closed ? (
+            <p className="font-medium">{closingLabels.closed}</p>
+          ) : (
+            <>
+              <PlayEntry
+                roster={game.setup.rosters[possession].entries}
+                fieldLength={game.ruleset.fieldLength}
+                savePlay={savePlay}
+                onOpen={closeReview}
+              />
+              {closure !== undefined && (
+                <button type="button" className={actionClass} onClick={openClosingSummary}>
+                  {closingLabels.endCapture}
+                </button>
+              )}
+              {closeError === "summary" && (
+                <p role="alert" className="text-error">
+                  {closingLabels.summaryFailed}
+                </p>
+              )}
+              {closingSummary !== undefined && (
+                <ClosingSummary
+                  summary={closingSummary}
+                  plays={plays}
+                  failed={closeError === "close"}
+                  onConfirm={confirmClosing}
+                  onCancel={() => {
+                    setClosingSummary(undefined);
+                    setCloseError(undefined);
+                  }}
+                />
+              )}
+            </>
+          )}
           {plays.length === 0 ? (
             <p>{statsLabels.noPlays}</p>
           ) : (

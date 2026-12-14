@@ -15,16 +15,25 @@ export const PlayEntry = ({
   roster,
   fieldLength,
   savePlay,
+  onOpen,
 }: {
   readonly roster: readonly RosterEntry[];
   readonly fieldLength: number;
   readonly savePlay: CaptureService["savePlay"];
+  /** Called when a play form opens, so other forms on the screen can close. */
+  readonly onOpen?: () => void;
 }) => {
   const [entry, setEntry] = useState<"rush" | "pass">();
   const rushButton = useRef<HTMLButtonElement>(null);
   const passButton = useRef<HTMLButtonElement>(null);
-  const openRush = useCallback(() => setEntry("rush"), []);
-  const openPass = useCallback(() => setEntry("pass"), []);
+  const openRush = useCallback(() => {
+    setEntry("rush");
+    onOpen?.();
+  }, [onOpen]);
+  const openPass = useCallback(() => {
+    setEntry("pass");
+    onOpen?.();
+  }, [onOpen]);
   const closeEntry = useCallback(() => {
     (entry === "pass" ? passButton : rushButton).current?.focus();
     setEntry(undefined);
