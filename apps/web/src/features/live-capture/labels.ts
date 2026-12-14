@@ -128,3 +128,23 @@ export const reviewLabels = {
       ? `Revision ${revision} · ${summary}`
       : `Revision ${revision} · ${summary} · ${reason}`,
 };
+
+export const closingLabels = {
+  endCapture: "End capture",
+  summaryTitle: "Closing summary",
+  closed: "Capture closed",
+  uncertainPlays: (count: number) => `${count} uncertain ${count === 1 ? "play" : "plays"}`,
+  affectedPlays: "Affected plays",
+  byReason: "Uncertain plays by reason",
+  play: (playNumber: number) => `Play ${playNumber}`,
+  reasonCount: (reason: string, count: number) => `${reason}: ${count}`,
+  confirm: "Confirm end of capture",
+  cancel: "Cancel",
+  closeFailed: "Capture could not be closed. It is still open.",
+  summaryFailed: "The closing summary could not be loaded.",
+  reasons: {
+    ...statsLabels.issueDescriptions,
+    sync_conflict: "Sync conflict",
+    pending_delivery: "Pending delivery",
+  },
+} as const;

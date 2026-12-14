@@ -64,13 +64,14 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
   if (loaded?.gameId !== gameId) {
     return null;
   }
-  const { game, initialPlays, captureService } = loaded.capture;
+  const { game, initialPlays, captureService, closure } = loaded.capture;
   return (
     <LiveCaptureScreen
       key={gameId}
       game={game}
       initialPlays={initialPlays}
       {...(captureService === undefined ? {} : { captureService })}
+      {...(closure === undefined ? {} : { closure })}
     />
   );
 };

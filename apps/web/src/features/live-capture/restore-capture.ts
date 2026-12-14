@@ -3,12 +3,14 @@ import type { CaptureService } from "./capture-service";
 import type { CaptureStore } from "./dexie-capture-service";
 import { loadGame } from "./game-package/load-game";
 import type { GamePackageSource, LoadedGame } from "./game-package/load-game";
+import type { CaptureClosure } from "./types/capture-screen-props";
 
 export type RestoredCapture = {
   readonly game: LoadedGame;
   readonly captureService?: CaptureService;
   /** The plays committed locally, so the screen opens with them. */
   readonly initialPlays: readonly PlayRevision[];
+  readonly closure?: CaptureClosure;
 };
 
 const unavailable: RestoredCapture = { game: { kind: "unavailable" }, initialPlays: [] };
@@ -45,7 +47,12 @@ export const restoreCapture = async (
       captureService.listPlays(),
       captureService.getProjection(),
     ]);
-    return { game: { ...game, output }, captureService, initialPlays };
+    const closure: CaptureClosure = {
+      closed: (await store.getCaptureStatus(gameId)) === "closed",
+      getSummary: () => store.getUncertaintySummary(gameId),
+      close: () => store.closeCapture(gameId),
+    };
+    return { game: { ...game, output }, captureService, initialPlays, closure };
   } catch {
     return unavailable;
   }

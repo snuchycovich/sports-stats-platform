@@ -4,14 +4,23 @@ import {
   createPlayObservation,
   findRuleset,
   selectCurrentPlays,
+  summarizeUncertainty,
 } from "@stats/domain";
-import type { PlayDraft, PlayRevision, Ruleset } from "@stats/domain";
+import type { PlayDraft, PlayRevision, Ruleset, UncertaintySummary } from "@stats/domain";
 import Dexie from "dexie";
 import type { Table } from "dexie";
 import { correctedRevision, newPlayRevision } from "./capture-service";
 import type { CaptureService, RevisionEntry } from "./capture-service";
 
-type StoredGame = { readonly gameId: string; readonly gamePackage: GamePackage };
+/** Whether live capture is still active; it is separate from the validation of the results. */
+type CaptureStatus = "open" | "closed";
+
+type StoredGame = {
+  readonly gameId: string;
+  readonly gamePackage: GamePackage;
+  /** Absent on games prepared before closing existed, which are open. */
+  readonly captureStatus?: CaptureStatus;
+};
 
 type StoredRevision = {
   readonly gameId: string;
@@ -65,10 +74,20 @@ export type CaptureStore = {
   readonly loadGamePackage: (gameId: string) => Promise<GamePackage | undefined>;
   /** Restores a prepared game, or `undefined` when it was never prepared. */
   readonly openCaptureService: (gameId: string) => Promise<CaptureService | undefined>;
+  /** `undefined` for a game that was never prepared. */
+  readonly getCaptureStatus: (gameId: string) => Promise<CaptureStatus | undefined>;
+  /** Ends live capture; revisions and pending commands are kept, and review stays available. */
+  readonly closeCapture: (gameId: string) => Promise<CloseResult>;
+  /** The unique uncertain plays, counting each pending command's target play. */
+  readonly getUncertaintySummary: (gameId: string) => Promise<UncertaintySummary>;
   /** Commands not yet acknowledged, in causal (local sequence) order. */
   readonly listPendingCommands: (gameId: string) => Promise<readonly CaptureCommand[]>;
   readonly close: () => void;
 };
+
+type CloseResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: "write_failed" | "game_not_found" };
 
 type WriteResult = { readonly ok: true } | { readonly ok: false; readonly code: "write_failed" };
 
@@ -136,6 +155,9 @@ const createService = async (
 
   return {
     savePlay: async (draft: PlayDraft) => {
+      if ((await database.games.get(gameId))?.captureStatus === "closed") {
+        return { ok: false, code: "capture_closed" };
+      }
       const result = createPlayObservation(draft, validation);
       if (!result.ok) {
         return result;
@@ -203,6 +225,41 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       return gamePackage === undefined || ruleset === undefined
         ? undefined
         : createService(database, options, gamePackage, ruleset);
+    },
+    getCaptureStatus: async (gameId) => {
+      const stored = await database.games.get(gameId);
+      return stored === undefined ? undefined : (stored.captureStatus ?? "open");
+    },
+    closeCapture: async (gameId) => {
+      const stored = await database.games.get(gameId);
+      if (stored === undefined) {
+        return { ok: false, code: "game_not_found" };
+      }
+      try {
+        await database.games.put({ ...stored, captureStatus: "closed" });
+      } catch {
+        return { ok: false, code: "write_failed" };
+      }
+      return { ok: true };
+    },
+    getUncertaintySummary: async (gameId) => {
+      const gamePackage = await loadGamePackage(gameId);
+      const ruleset =
+        gamePackage === undefined ? undefined : findRuleset(gamePackage.setup.versions.ruleset);
+      if (gamePackage === undefined || ruleset === undefined) {
+        return summarizeUncertainty({ plays: [], issues: [], deliveryStates: [] });
+      }
+      const rows = await database.revisions.where("gameId").equals(gameId).toArray();
+      const plays = selectCurrentPlays(rows.map(({ play }) => play));
+      const pending = await database.outbox.where("gameId").equals(gameId).toArray();
+      return summarizeUncertainty({
+        plays,
+        issues: calculateGame({ setup: gamePackage.setup, plays }, ruleset).issues,
+        deliveryStates: pending.map(({ command }) => ({
+          playId: command.target.playId,
+          status: "pending",
+        })),
+      });
     },
     listPendingCommands: async (gameId) =>
       (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).map(

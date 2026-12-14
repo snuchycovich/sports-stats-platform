@@ -104,3 +104,131 @@ test.describe("Offline capture", () => {
     await expect(connection(page, "Offline")).toBeVisible();
   });
 });
+
+const LOCAL_DATABASE = "statika-capture";
+
+/** Reads the number of pending commands straight from the local database. */
+const pendingCommandCount = (page: Page): Promise<number> =>
+  page.evaluate(
+    (name) =>
+      new Promise<number>((resolve, reject) => {
+        const opening = indexedDB.open(name);
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const counting = database.transaction("outbox").objectStore("outbox").count();
+          counting.onerror = () => reject(counting.error);
+          counting.onsuccess = () => {
+            database.close();
+            resolve(counting.result);
+          };
+        };
+      }),
+    LOCAL_DATABASE,
+  );
+
+const closingSummary = (page: Page) => page.getByRole("dialog", { name: "Closing summary" });
+
+const openClosingSummary = async (page: Page): Promise<void> => {
+  const endCapture = page.getByRole("button", { name: "End capture", exact: true });
+  await expect(endCapture).toBeVisible();
+  await endCapture.click();
+  await expect(closingSummary(page)).toBeVisible();
+};
+
+const expectPlayEntryAvailable = async (page: Page, available: boolean): Promise<void> => {
+  const count = available ? 1 : 0;
+  await expect(page.getByRole("button", { name: "Rush", exact: true })).toHaveCount(count);
+  await expect(page.getByRole("button", { name: "Pass", exact: true })).toHaveCount(count);
+};
+
+const captureClosed = (page: Page) => page.getByText("Capture closed", { exact: true });
+
+test.describe("Closing capture", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("keeps capture open when the closing summary is cancelled, then closes it when confirmed", async ({
+    page,
+  }) => {
+    await page.goto(captureRoute(REFERENCE_GAME_ID));
+    await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
+    await expectPlayEntryAvailable(page, true);
+
+    await openClosingSummary(page);
+    const summary = closingSummary(page);
+    await expect(summary.getByText("0 uncertain plays", { exact: true })).toBeVisible();
+    await expect(summary.getByRole("listitem")).toHaveCount(0);
+
+    await summary.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(closingSummary(page)).toHaveCount(0);
+    await expect(captureClosed(page)).toHaveCount(0);
+    await expectPlayEntryAvailable(page, true);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
+    await expect(captureClosed(page)).toHaveCount(0);
+    await expectPlayEntryAvailable(page, true);
+
+    await openClosingSummary(page);
+    await closingSummary(page)
+      .getByRole("button", { name: "Confirm end of capture", exact: true })
+      .click();
+
+    await expect(closingSummary(page)).toHaveCount(0);
+    await expect(captureClosed(page)).toBeVisible();
+    await expectPlayEntryAvailable(page, false);
+    await expect(page.getByRole("button", { name: "End capture", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("Provisional");
+  });
+
+  test("closes offline with an unresolved play and keeps it closed, reviewable, and provisional", async ({
+    page,
+    context,
+  }) => {
+    await page.goto(captureRoute(REFERENCE_GAME_ID));
+    await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
+    await page.getByRole("button", { name: "Rush", exact: true }).click();
+    await page.getByLabel("Unresolved jersey number", { exact: true }).fill("33");
+    await page.getByLabel("Rushing yards", { exact: true }).fill("4");
+    await page.getByRole("button", { name: "Save play", exact: true }).click();
+    await expect(recentPlays(page)).toHaveCount(1);
+    await expectControlledByServiceWorker(page);
+    expect(await pendingCommandCount(page)).toBe(1);
+
+    await context.setOffline(true);
+    await expect(connection(page, "Offline")).toBeVisible();
+    await openClosingSummary(page);
+
+    const summary = closingSummary(page);
+    await expect(summary.getByText("1 uncertain play", { exact: true })).toBeVisible();
+    await expect(
+      summary.getByRole("list", { name: "Affected plays" }).getByRole("listitem"),
+    ).toHaveText(["Play 1"]);
+    await expect(
+      summary.getByRole("list", { name: "Uncertain plays by reason" }).getByRole("listitem"),
+    ).toHaveText(["Unresolved player: 1", "Pending delivery: 1"]);
+
+    await summary.getByRole("button", { name: "Confirm end of capture", exact: true }).click();
+    await expect(captureClosed(page)).toBeVisible();
+    expect(await pendingCommandCount(page)).toBe(1);
+
+    await page.reload();
+
+    await expect(page).toHaveURL(captureRoute(REFERENCE_GAME_ID));
+    await expect(connection(page, "Offline")).toBeVisible();
+    await expect(captureClosed(page)).toBeVisible();
+    await expectPlayEntryAvailable(page, false);
+    await expect(page.getByRole("button", { name: "End capture", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("Provisional");
+    await expect(recentPlays(page)).toHaveCount(1);
+    await expect(page.getByRole("list", { name: "Issues" })).toContainText("Unresolved player");
+    expect(await pendingCommandCount(page)).toBe(1);
+
+    await page.getByRole("button", { name: "Review play 1", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Review play 1" })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Review play 1" }).getByLabel("Unresolved jersey number", {
+        exact: true,
+      }),
+    ).toHaveValue("33");
+  });
+});

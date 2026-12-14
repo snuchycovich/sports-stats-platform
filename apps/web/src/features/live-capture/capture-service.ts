@@ -11,7 +11,7 @@ import type {
 type SaveResult =
   | { readonly ok: true }
   | Extract<CreatePlayObservationResult, { readonly ok: false }>
-  | { readonly ok: false; readonly code: "write_failed" };
+  | { readonly ok: false; readonly code: "write_failed" | "capture_closed" };
 
 type CorrectionResult =
   | SaveResult
