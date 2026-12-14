@@ -8,6 +8,7 @@ import {
   restoreCapture,
 } from "./features/live-capture";
 import type { CaptureStore, GamePackageSource, RestoredCapture } from "./features/live-capture";
+import { ConnectionStatus } from "./shared/components/ConnectionStatus";
 import { labels } from "./shared/i18n/labels";
 
 const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(gameId)}/capture`;
@@ -76,7 +77,10 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
 
 export const App = () => (
   <BrowserRouter>
-    <header className="border-b border-gray-200 px-4 py-2 font-semibold">{labels.appName}</header>
+    <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
+      <span className="font-semibold">{labels.appName}</span>
+      <ConnectionStatus />
+    </header>
     <Routes>
       <Route path="/" element={<Navigate to={captureRoute(SEED_GAME_ID)} replace />} />
       <Route path="/games/:gameId/capture" element={<CaptureRoute source={gamePackageSource} />} />
