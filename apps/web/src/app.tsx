@@ -3,35 +3,56 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router"
 import {
   LiveCaptureScreen,
   SEED_GAME_ID,
-  createInMemoryCaptureService,
   createSeedGamePackageSource,
-  loadGame,
+  openCaptureStore,
+  restoreCapture,
 } from "./features/live-capture";
-import type { CaptureService, GamePackageSource, LoadedGame } from "./features/live-capture";
+import type { CaptureStore, GamePackageSource, RestoredCapture } from "./features/live-capture";
 import { labels } from "./shared/i18n/labels";
 
 const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(gameId)}/capture`;
 
 const gamePackageSource = createSeedGamePackageSource();
 
-/** Loads the game named in the URL, then renders its Live Capture screen. */
+const DEVICE_ID_KEY = "statika-device-id";
+
+/** A stable ID for this browser profile, used to tell devices apart in command diagnostics. */
+const deviceId = (): string => {
+  const existing = localStorage.getItem(DEVICE_ID_KEY);
+  if (existing !== null) {
+    return existing;
+  }
+  const created = crypto.randomUUID();
+  localStorage.setItem(DEVICE_ID_KEY, created);
+  return created;
+};
+
+let capturePromise: Promise<CaptureStore> | undefined;
+
+/** The local database is opened once per page. */
+const openLocalStore = (): Promise<CaptureStore> => {
+  capturePromise ??= openCaptureStore({
+    databaseName: "statika-capture",
+    deviceId: deviceId(),
+    newCommandId: () => crypto.randomUUID(),
+    now: () => new Date().toISOString(),
+  });
+  return capturePromise;
+};
+
+/** Restores the game named in the URL from the local database, then renders its Live Capture. */
 const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
   const gameId = useParams()["gameId"] ?? "";
   const [loaded, setLoaded] = useState<{
     readonly gameId: string;
-    readonly game: LoadedGame;
-    readonly captureService?: CaptureService;
+    readonly capture: RestoredCapture;
   }>();
 
   useEffect(() => {
     let current = true;
-    void loadGame(source, gameId).then((game) => {
+    void restoreCapture(openLocalStore, source, gameId).then((capture) => {
       if (current) {
-        const captureService =
-          game.kind === "ready"
-            ? createInMemoryCaptureService(game.setup, game.ruleset)
-            : undefined;
-        setLoaded({ gameId, game, ...(captureService === undefined ? {} : { captureService }) });
+        setLoaded({ gameId, capture });
       }
     });
     return () => {
@@ -39,7 +60,18 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
     };
   }, [source, gameId]);
 
-  return loaded?.gameId === gameId ? <LiveCaptureScreen key={gameId} {...loaded} /> : null;
+  if (loaded?.gameId !== gameId) {
+    return null;
+  }
+  const { game, initialPlays, captureService } = loaded.capture;
+  return (
+    <LiveCaptureScreen
+      key={gameId}
+      game={game}
+      initialPlays={initialPlays}
+      {...(captureService === undefined ? {} : { captureService })}
+    />
+  );
 };
 
 export const App = () => (

@@ -1,2 +1,12 @@
-export { LiveCaptureScreen, createInMemoryCaptureService } from "./features/live-capture";
-export type { CaptureService } from "./features/live-capture";
+export {
+  LiveCaptureScreen,
+  createInMemoryCaptureService,
+  openCaptureStore,
+  restoreCapture,
+} from "./features/live-capture";
+export type {
+  CaptureService,
+  CaptureStore,
+  CaptureStoreOptions,
+  RestoredCapture,
+} from "./features/live-capture";
