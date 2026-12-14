@@ -10,8 +10,18 @@ import {
   createPlayObservation,
   validatePlayDraft,
 } from "@stats/domain";
-import type { PlayDraft, PlayObservation, PlayRevision, PlayerAttribution } from "@stats/domain";
-import { referenceGameBeforeCorrection, referenceGameSetup } from "@stats/test-fixtures";
+import type {
+  EngineOutput,
+  PlayDraft,
+  PlayObservation,
+  PlayRevision,
+  PlayerAttribution,
+} from "@stats/domain";
+import {
+  referenceGameAfterCorrection,
+  referenceGameBeforeCorrection,
+  referenceGameSetup,
+} from "@stats/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../app";
 
@@ -125,7 +135,56 @@ const beyondTheLimit: readonly YardageCase[] = [
 
 const playWith = (observation: PlayObservation): PlayRevision => ({ ...play1, observation });
 
-describe("POST /games/:gameId/plays", () => {
+const play6Revision1 = playAt(5);
+const play6Revision2 = referenceGameAfterCorrection[5];
+if (play6Revision2 === undefined) {
+  throw new Error("The fixture has no corrected sixth play");
+}
+const firstFivePlays = referenceGameBeforeCorrection.slice(0, 5);
+
+/** A revision of a rush play with other yards; every other field is kept. */
+const rushWithYards = (play: PlayRevision, revision: number, yards: number): PlayRevision => {
+  const { observation } = play;
+  if (observation.family !== "rush") {
+    throw new Error(`${play.playId} is not a rush`);
+  }
+  const [first, ...rest] = observation.segments;
+  return {
+    ...play,
+    revision,
+    observation: { ...observation, segments: [{ ...first, yards }, ...rest] },
+  };
+};
+
+const invalidCorrections: readonly {
+  readonly name: string;
+  readonly play: unknown;
+  readonly details: readonly unknown[];
+}[] = [
+  {
+    name: "yards beyond the field",
+    play: rushWithYards(play6Revision1, 2, yardageLimit + 1),
+    details: [issue(["play", "observation", "segments", 0, "yards"], "out_of_range")],
+  },
+  {
+    name: "an unsupported play payload version",
+    play: { ...play6Revision2, payloadVersion: 2 },
+    details: [issue(["play", "payloadVersion"], "unsupported_payload_version")],
+  },
+  {
+    name: "a play that is not the targeted play",
+    play: { ...play6Revision2, playId: "ref-play-5" },
+    details: [issue(["play", "playId"], "target_mismatch")],
+  },
+  {
+    name: "a revision that does not follow the expected one",
+    play: { ...play6Revision2, revision: 3 },
+    details: [issue(["play", "revision"], "revision_mismatch")],
+  },
+];
+
+/** Starts `AppModule` with the prepared game for each test and returns its base URL. */
+const serveWithPreparedGame = (): (() => string) => {
   let app: INestApplication | undefined;
   let baseUrl = "";
 
@@ -144,12 +203,20 @@ describe("POST /games/:gameId/plays", () => {
     await app?.close();
   });
 
-  const create = (body: unknown): Promise<Response> =>
-    fetch(`${baseUrl}${playsPath}`, {
+  return () => baseUrl;
+};
+
+const createIn =
+  (baseUrl: () => string) =>
+  (body: unknown): Promise<Response> =>
+    fetch(`${baseUrl()}${playsPath}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
+
+describe("POST /games/:gameId/plays", () => {
+  const create = createIn(serveWithPreparedGame());
 
   it("creates a play and returns the provisional projection of the game", async () => {
     const response = await create(play1);
@@ -229,6 +296,110 @@ describe("POST /games/:gameId/plays", () => {
 
       expect(response.status).toBe(201);
       expect(await response.json()).toStrictEqual(projectionOf([play1]));
+    });
+  });
+});
+
+describe("PUT /games/:gameId/plays/:playId", () => {
+  const baseUrl = serveWithPreparedGame();
+  const create = createIn(baseUrl);
+
+  const correct = (
+    playId: string,
+    expectedRevision: number,
+    play: unknown,
+    reason = "Wrong yardage",
+  ): Promise<Response> =>
+    fetch(`${baseUrl()}${playsPath}/${playId}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": `"${expectedRevision}"` },
+      body: JSON.stringify({ play, reason }),
+    });
+
+  const createAll = async (plays: readonly PlayRevision[]): Promise<void> => {
+    for (const play of plays) {
+      const response = await create(play);
+      if (response.status !== 201) {
+        throw new Error(`Creating ${play.playId} answered ${response.status}`);
+      }
+    }
+  };
+
+  beforeEach(async () => {
+    await createAll(referenceGameBeforeCorrection);
+  });
+
+  it("replaces the current revision and returns the corrected projection", async () => {
+    const response = await correct("ref-play-6", 1, play6Revision2);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(await response.json()).toStrictEqual(projectionOf(referenceGameAfterCorrection));
+  });
+
+  it("keeps the play ID and counts the corrected play once", async () => {
+    const response = await correct("ref-play-6", 1, play6Revision2);
+    const { plays } = (await response.json()) as EngineOutput;
+
+    expect(plays.map((play) => play.playId)).toStrictEqual(
+      referenceGameAfterCorrection.map((play) => play.playId),
+    );
+  });
+
+  describe("with a stale expected revision", () => {
+    const staleCorrection = rushWithYards(play6Revision1, 2, 9);
+
+    beforeEach(async () => {
+      await correct("ref-play-6", 1, play6Revision2);
+    });
+
+    it("answers 409 with the current revision of the play", async () => {
+      const response = await correct("ref-play-6", 1, staleCorrection);
+
+      expect(response.status).toBe(409);
+      expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+      expect(await response.json()).toStrictEqual({
+        error: {
+          code: "stale_revision",
+          message: expect.stringMatching(/.+/),
+          current: play6Revision2,
+        },
+      });
+    });
+
+    it("leaves the stored play unchanged", async () => {
+      await correct("ref-play-6", 1, staleCorrection);
+      const repeated = await correct("ref-play-6", 1, staleCorrection);
+      const play6Revision3 = rushWithYards(play6Revision2, 3, 9);
+
+      const response = await correct("ref-play-6", 2, play6Revision3);
+
+      expect(await repeated.json()).toMatchObject({ error: { current: play6Revision2 } });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toStrictEqual(
+        projectionOf([...firstFivePlays, play6Revision3]),
+      );
+    });
+  });
+
+  describe.each(invalidCorrections)("rejects $name, like a create", ({ play, details }) => {
+    it("with a structured 400 invalid_payload error", async () => {
+      const response = await correct("ref-play-6", 1, play);
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+      expect(await response.json()).toStrictEqual({
+        error: { code: "invalid_payload", message: expect.stringMatching(/.+/), details },
+      });
+    });
+
+    it("and leaves the current revision unchanged", async () => {
+      await correct("ref-play-6", 1, play);
+
+      const response = await correct("ref-play-6", 1, play6Revision2);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toStrictEqual(projectionOf(referenceGameAfterCorrection));
     });
   });
 });
