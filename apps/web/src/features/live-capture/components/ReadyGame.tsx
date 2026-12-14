@@ -1,5 +1,5 @@
 import type { EngineOutput, PlayRevision } from "@stats/domain";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { CaptureService } from "../capture-service";
 import type { LoadedGame } from "../game-package/load-game";
 import { labels, rushLabels, statsLabels } from "../labels";
@@ -15,13 +15,16 @@ import { StatisticsTables } from "./StatisticsTables";
 export const ReadyGame = ({
   game,
   captureService,
+  initialPlays = [],
 }: CaptureScreenProps & { readonly game: Extract<LoadedGame, { kind: "ready" }> }) => {
   const [snapshot, setSnapshot] = useState<{
     readonly output: EngineOutput;
     readonly plays: readonly PlayRevision[];
-  }>({ output: game.output, plays: [] });
+  }>({ output: game.output, plays: initialPlays });
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [reviewedId, setReviewedId] = useState<string>();
+
+  const closeReview = useCallback(() => setReviewedId(undefined), []);
 
   const refresh = async (service: CaptureService): Promise<void> => {
     try {
@@ -97,6 +100,7 @@ export const ReadyGame = ({
             roster={game.setup.rosters[possession].entries}
             fieldLength={game.ruleset.fieldLength}
             savePlay={savePlay}
+            onOpen={closeReview}
           />
           {plays.length === 0 ? (
             <p>{statsLabels.noPlays}</p>
