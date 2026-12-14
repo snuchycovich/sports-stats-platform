@@ -200,11 +200,11 @@ test.describe("Live capture persistence", () => {
 
     await recordRoster(page, "4");
     await expect(recentPlays(page)).toHaveCount(2);
-    await expect(homeTotals(page)).toHaveText(["2 for 13", "0/0, 0", "0", "13"]);
+    await expect(homeTotals(page)).toHaveText(["2 for 13", "0/0, 0", "1", "13"]);
 
     await page.reload();
     await expect(recentPlays(page)).toHaveCount(2);
-    await expect(homeTotals(page)).toHaveText(["2 for 13", "0/0, 0", "0", "13"]);
+    await expect(homeTotals(page)).toHaveText(["2 for 13", "0/0, 0", "1", "13"]);
     expect(errors).toStrictEqual([]);
   });
 

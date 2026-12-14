@@ -105,7 +105,7 @@ describe("parseCaptureCommand", () => {
   });
 
   it("is readonly", () => {
-    const command: CaptureCommand = saveCommand;
+    const command: CaptureCommand = copyOf(saveCommand);
     // @ts-expect-error commands are readonly
     command.commandId = "other";
     // @ts-expect-error targets are readonly
