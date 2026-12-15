@@ -1,4 +1,5 @@
 import {
+  gamePackageJsonSchema,
   gameProjectionJsonSchema,
   playCorrectionJsonSchema,
   playRevisionJsonSchema,
@@ -22,6 +23,8 @@ const pathParameter = (name: string, description: string) => ({
   description,
   schema: { type: "string" },
 });
+
+const gameIdParameter = pathParameter("gameId", "The prepared game.");
 
 const error = (description: string) => json(description, ref("ApiError"));
 
@@ -99,13 +102,26 @@ export const createOpenApiDocument = (): JsonSchema => ({
         responses: { "200": json("The API is running.", ref("Health")) },
       },
     },
+    "/games/{gameId}/package": {
+      get: {
+        operationId: "getGamePackage",
+        summary: "Download a prepared game's package",
+        description:
+          "Returns what a device needs to prepare a game for capture: the teams, rosters, starting context, ruleset and statistical-policy references, and the current game revision. The package is checked against the shared contract before it is sent.",
+        parameters: [gameIdParameter],
+        responses: {
+          "200": json("The game is prepared; the body is its package.", ref("GamePackage")),
+          "404": error("`not_found`: no game with this ID is prepared."),
+        },
+      },
+    },
     "/games/{gameId}/plays": {
       post: {
         operationId: "createPlay",
         summary: "Create a play",
         description:
           "The body is the play at revision 1, in the game of the path. Yards must fit the field of the game's ruleset: from −(field length − 1) to field length − 1.",
-        parameters: [pathParameter("gameId", "The prepared game.")],
+        parameters: [gameIdParameter],
         requestBody: {
           required: true,
           content: { [JSON_MEDIA_TYPE]: { schema: ref("PlayRevision") } },
@@ -126,7 +142,7 @@ export const createOpenApiDocument = (): JsonSchema => ({
         description:
           "Records the next revision of the play. The play keeps its ID and place in the order; previous revisions are retained.",
         parameters: [
-          pathParameter("gameId", "The prepared game."),
+          gameIdParameter,
           pathParameter("playId", "The play to correct."),
           {
             name: "If-Match",
@@ -157,6 +173,7 @@ export const createOpenApiDocument = (): JsonSchema => ({
   },
   components: {
     schemas: {
+      GamePackage: gamePackageJsonSchema(),
       PlayRevision: playRevisionJsonSchema(),
       PlayCorrection: playCorrectionJsonSchema(),
       GameProjection: gameProjectionJsonSchema(),

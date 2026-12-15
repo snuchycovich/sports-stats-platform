@@ -41,6 +41,14 @@ pnpm --filter @stats/web preview   # serve the production build of the web app
 pnpm --filter @stats/api start     # start the built API (PORT defaults to 3000)
 ```
 
+The API keeps its data in memory and starts with no prepared game. To try the play and game-package routes, start it with a JSON array of game packages; `apps/api/prepared-games.example.json` holds the reference game:
+
+```sh
+PREPARED_GAMES_FILE=prepared-games.example.json pnpm --filter @stats/api start
+```
+
+The path is relative to `apps/api`. Every package is checked with the shared contract, and the API does not start if the file cannot be read or holds an invalid package. Browse the API reference at `http://localhost:3000/docs`, which reads `http://localhost:3000/openapi.json`.
+
 ## Commands
 
 Run these from the repository root.

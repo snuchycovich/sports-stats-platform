@@ -147,3 +147,13 @@ const gamePackageSchema = z.strictObject({
  */
 export const parseGamePackage = (input: unknown): ContractResult<GamePackage> =>
   toContractResult(gamePackageSchema.safeParse(input));
+
+/**
+ * JSON Schema (draft 2020-12) of the game packages `parseGamePackage` accepts, as plain data
+ * without a `$schema` key. Refinements such as roster and ruleset checks are not represented.
+ * See docs/adr/ADR-008-openapi-contract-and-api-reference.md, decision 2.
+ */
+export const gamePackageJsonSchema = (): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(
+    Object.entries(z.toJSONSchema(gamePackageSchema)).filter(([key]) => key !== "$schema"),
+  );

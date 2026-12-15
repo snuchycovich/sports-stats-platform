@@ -11,6 +11,8 @@ import { HttpAdapterHost, NestFactory } from "@nestjs/core";
 import type { ContractIssue } from "@stats/contracts";
 import { AppModule } from "./app";
 import { loadConfig } from "./config/config";
+import { PreparedGames } from "./game-packages/game-packages";
+import { loadPreparedGames } from "./game-packages/prepared-games-file";
 import type { ApiConfig } from "./config/config";
 
 /** Result of starting the API: a listening app, or the configuration issues that prevented it. */
@@ -62,6 +64,10 @@ export const bootstrap = async (
   if (!config.ok) {
     return { ok: false, issues: config.issues };
   }
+  const preparedGames = await loadPreparedGames(env);
+  if (!preparedGames.ok) {
+    return { ok: false, issues: preparedGames.issues };
+  }
   const { host, port, logLevel, shutdownTimeoutMs } = config.value;
   const app = await NestFactory.create(
     {
@@ -71,6 +77,9 @@ export const bootstrap = async (
     },
     { logger: [...NEST_LOG_LEVELS[logLevel]] },
   );
+  if (preparedGames.value.length > 0) {
+    app.get(PreparedGames).prepare(preparedGames.value);
+  }
   await app.listen(port, host);
   return { ok: true, app, url: `http://${host}:${port}` };
 };
