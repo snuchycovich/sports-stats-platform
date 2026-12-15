@@ -1,7 +1,7 @@
 import type { PlayObservation, PlayRevision } from "@stats/domain";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { ContractResult } from "./contract-result";
-import { parsePlayRevision } from "./play-revision";
+import { parsePlayRevision, playRevisionJsonSchema } from "./play-revision";
 
 type Path = readonly (string | number)[];
 
@@ -264,6 +264,33 @@ describe("parsePlayRevision", () => {
     ])("never throws on $name", ({ input }) => {
       expect(() => parse(input)).not.toThrow();
       expect(parse(input).ok).toBe(false);
+    });
+  });
+});
+
+describe("playRevisionJsonSchema", () => {
+  it("is plain JSON data without a $schema key", () => {
+    const schema = playRevisionJsonSchema();
+
+    expect(JSON.parse(JSON.stringify(schema))).toStrictEqual(schema);
+    expect(schema).not.toHaveProperty("$schema");
+  });
+
+  it("requires every envelope field, accepts payload version 1 only, and nothing else", () => {
+    expect(playRevisionJsonSchema()).toMatchObject({
+      type: "object",
+      required: [
+        "playId",
+        "gameId",
+        "orderKey",
+        "revision",
+        "payloadVersion",
+        "captureCompleteness",
+        "reviewStatus",
+        "observation",
+      ],
+      additionalProperties: false,
+      properties: { payloadVersion: { const: 1 } },
     });
   });
 });

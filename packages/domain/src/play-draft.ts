@@ -81,8 +81,20 @@ const attributionIssues = (
     ? integerIssues(`${field}.observedJersey`, attribution.observedJersey, 0)
     : [];
 
-const yardsIssues = (yards: number | undefined, fieldLength: number): readonly DraftIssue[] =>
-  integerIssues("yards", yards, -(fieldLength - 1), fieldLength - 1);
+/**
+ * Whether a yardage fits the field: from −(field length − 1) to field length − 1. Drafts and
+ * received observations share this rule.
+ * See docs/technical/domain-model.md, "Field position and yards".
+ */
+export const yardsWithinField = (yards: number, { fieldLength }: DraftValidationOptions): boolean =>
+  Math.abs(yards) <= fieldLength - 1;
+
+const yardsIssues = (yards: number | undefined, fieldLength: number): readonly DraftIssue[] => {
+  if (yards === undefined || !Number.isInteger(yards)) {
+    return integerIssues("yards", yards, Number.NEGATIVE_INFINITY);
+  }
+  return yardsWithinField(yards, { fieldLength }) ? [] : [{ code: "out_of_range", field: "yards" }];
+};
 
 const contextIssues = (draft: PlayDraft): readonly DraftIssue[] => [
   ...integerIssues("period", draft.period, 1),
