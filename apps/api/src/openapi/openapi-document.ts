@@ -1,4 +1,8 @@
-import { playRevisionJsonSchema } from "@stats/contracts";
+import {
+  gameProjectionJsonSchema,
+  playCorrectionJsonSchema,
+  playRevisionJsonSchema,
+} from "@stats/contracts";
 
 type JsonSchema = Readonly<Record<string, unknown>>;
 
@@ -154,19 +158,8 @@ export const createOpenApiDocument = (): JsonSchema => ({
   components: {
     schemas: {
       PlayRevision: playRevisionJsonSchema(),
-      PlayCorrection: {
-        type: "object",
-        properties: {
-          play: ref("PlayRevision"),
-          reason: { type: "string", description: "Why the play is corrected." },
-        },
-        required: ["play"],
-      },
-      GameProjection: {
-        type: "object",
-        description:
-          "Engine output: versions, situation, plays, team and player statistics, and issues.",
-      },
+      PlayCorrection: playCorrectionJsonSchema(),
+      GameProjection: gameProjectionJsonSchema(),
       Health: {
         type: "object",
         properties: {

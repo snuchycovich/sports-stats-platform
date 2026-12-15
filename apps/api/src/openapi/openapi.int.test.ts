@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { Validator } from "@seriousme/openapi-schema-validator";
-import { parsePlayRevision } from "@stats/contracts";
+import { parsePlayCorrection, parsePlayRevision } from "@stats/contracts";
 import type { GamePackage } from "@stats/contracts";
 import type { PlayRevision } from "@stats/domain";
 import {
@@ -79,6 +79,25 @@ const bodySamples: readonly { readonly name: string; readonly body: unknown }[] 
   { name: "an unsupported payload version", body: { ...play1, payloadVersion: 2 } },
   { name: "an unknown capture completeness", body: { ...play1, captureCompleteness: "partial" } },
   { name: "an unexpected key", body: { ...play1, comment: "not part of the contract" } },
+];
+
+/** Correction bodies the shared contract accepts or rejects, including the reason rule. */
+const correctionSamples: readonly { readonly name: string; readonly body: unknown }[] = [
+  { name: "a valid correction", body: { play: play6Revision2, reason: "Wrong yardage" } },
+  { name: "a missing reason", body: { play: play6Revision2 } },
+  { name: "an empty reason", body: { play: play6Revision2, reason: "" } },
+  { name: "a blank reason", body: { play: play6Revision2, reason: " \t\n" } },
+  { name: "a reason that is a number", body: { play: play6Revision2, reason: 7 } },
+  { name: "a missing play", body: { reason: "Wrong yardage" } },
+  {
+    name: "an unsupported payload version",
+    body: { play: { ...play6Revision2, payloadVersion: 2 }, reason: "Wrong yardage" },
+  },
+  {
+    name: "an unexpected key",
+    body: { play: play6Revision2, reason: "Wrong yardage", comment: "not part of the contract" },
+  },
+  { name: "a body that is not an object", body: ["Wrong yardage"] },
 ];
 
 const sorted = (values: readonly string[]): readonly string[] =>
@@ -217,6 +236,59 @@ describe("GET /openapi.json", () => {
     });
   });
 
+  describe("the correction body schema agrees with the shared contract", () => {
+    it.each(correctionSamples)("on $name", async ({ body }) => {
+      const validate = schemaAt(
+        await fetchDocument(),
+        "paths",
+        PLAY,
+        "put",
+        "requestBody",
+        "content",
+        JSON_MEDIA_TYPE,
+        "schema",
+      );
+
+      expect(validate(body)).toBe(parsePlayCorrection(body).ok);
+    });
+  });
+
+  describe("documented success responses match real ones", () => {
+    it("201 on every create of the reference game, uncertain plays included", async () => {
+      const validate = responseSchema(await fetchDocument(), "post", PLAYS, "201");
+
+      for (const play of referenceGameBeforeCorrection) {
+        const response = await send("POST", `/games/${gameId}/plays`, play);
+
+        expect(response.status).toBe(201);
+        expect(validate(await response.json())).toBe(true);
+      }
+    });
+
+    it("200 on a correction", async () => {
+      const validate = responseSchema(await fetchDocument(), "put", PLAY, "200");
+      for (const play of referenceGameBeforeCorrection) {
+        await send("POST", `/games/${gameId}/plays`, play);
+      }
+
+      const response = await send(
+        "PUT",
+        `/games/${gameId}/plays/ref-play-6`,
+        { play: play6Revision2, reason: "Wrong yardage" },
+        { "if-match": '"1"' },
+      );
+
+      expect(response.status).toBe(200);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("describes the projection rather than any object", async () => {
+      const validate = responseSchema(await fetchDocument(), "post", PLAYS, "201");
+
+      expect(validate({})).toBe(false);
+    });
+  });
+
   describe("documented error responses match real ones", () => {
     it("400 on create", async () => {
       const validate = responseSchema(await fetchDocument(), "post", PLAYS, "400");
@@ -275,5 +347,20 @@ describe("GET /docs", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/^text\/html\b/);
     expect(await response.text()).toContain("/openapi.json");
+  });
+
+  it("loads its scripts from the API itself, never from another host", async () => {
+    const page = await (await fetch(`${baseUrl()}/docs`)).text();
+    const sources = [...page.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(([, src]) => src ?? "");
+
+    expect(sources.length).toBeGreaterThan(0);
+    expect(page).not.toMatch(/<script[^>]*>[^<]*https?:\/\//);
+    for (const src of sources) {
+      expect(src).toMatch(/^\/(?!\/)/);
+      const script = await fetch(`${baseUrl()}${src}`);
+      expect(script.status).toBe(200);
+      expect(script.headers.get("content-type")).toMatch(/^(text|application)\/javascript\b/);
+      expect((await script.text()).length).toBeGreaterThan(0);
+    }
   });
 });

@@ -11,7 +11,7 @@ import {
   Post,
   Put,
 } from "@nestjs/common";
-import { parsePlayRevision } from "@stats/contracts";
+import { parsePlayCorrection, parsePlayRevision } from "@stats/contracts";
 import type { ContractIssue, ContractResult, GamePackage } from "@stats/contracts";
 import { calculateGame, findRuleset, yardsWithinField } from "@stats/domain";
 import type {
@@ -95,9 +95,6 @@ const expectedRevisionOf = (ifMatch: string | undefined): number => {
   return Number(match[1]);
 };
 
-const playOf = (body: unknown): unknown =>
-  typeof body === "object" && body !== null && "play" in body ? body.play : undefined;
-
 /** See docs/adr/ADR-007-resource-oriented-play-api.md. */
 @Controller("games/:gameId/plays")
 class PlaysController {
@@ -111,7 +108,11 @@ class PlaysController {
     @Param("gameId") gameId: string,
     @Body() body: unknown,
   ): Promise<EngineOutput | ContractResult<never>> {
-    const valid = this.validate(body, { gameId }, []);
+    const parsed = parsePlayRevision(body);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    const valid = this.validate(parsed.value, { gameId }, []);
     if (!valid.ok) {
       return valid;
     }
@@ -128,7 +129,11 @@ class PlaysController {
   ): Promise<EngineOutput | ContractResult<never>> {
     const expectedRevision = expectedRevisionOf(ifMatch);
     const target = { gameId, playId, revision: expectedRevision + 1 };
-    const valid = this.validate(playOf(body), target, ["play"]);
+    const correction = parsePlayCorrection(body);
+    if (!correction.ok) {
+      return correction;
+    }
+    const valid = this.validate(correction.value.play, target, ["play"]);
     if (!valid.ok) {
       return valid;
     }
@@ -142,13 +147,8 @@ class PlaysController {
     return this.projection(valid.value);
   }
 
-  /** Contract, target, and domain checks shared by every write; issue paths start at `prefix`. */
-  private validate(input: unknown, target: Target, prefix: Path): ContractResult<ValidPlay> {
-    const parsed = parsePlayRevision(input);
-    if (!parsed.ok) {
-      return failed(prefix, parsed.issues);
-    }
-    const play = parsed.value;
+  /** Target and domain checks shared by every parsed write; issue paths start at `prefix`. */
+  private validate(play: PlayRevision, target: Target, prefix: Path): ContractResult<ValidPlay> {
     const mismatches = targetIssues(play, target);
     if (mismatches.length > 0) {
       return failed(prefix, mismatches);

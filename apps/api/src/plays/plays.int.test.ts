@@ -402,4 +402,43 @@ describe("PUT /games/:gameId/plays/:playId", () => {
       expect(await response.json()).toStrictEqual(projectionOf(referenceGameAfterCorrection));
     });
   });
+
+  const correctWithBody = (body: unknown): Promise<Response> =>
+    fetch(`${baseUrl()}${playsPath}/ref-play-6`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": '"1"' },
+      body: JSON.stringify(body),
+    });
+
+  describe.each([
+    { name: "a missing reason", body: { play: play6Revision2 }, code: "invalid_type" },
+    { name: "a blank reason", body: { play: play6Revision2, reason: "   " }, code: "required" },
+    {
+      name: "a reason that is a number",
+      body: { play: play6Revision2, reason: 7 },
+      code: "invalid_type",
+    },
+  ])("rejects $name, like the browser", ({ body, code }) => {
+    it("with a structured 400 invalid_payload error at the reason", async () => {
+      const response = await correctWithBody(body);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toStrictEqual({
+        error: {
+          code: "invalid_payload",
+          message: expect.stringMatching(/.+/),
+          details: [issue(["reason"], code)],
+        },
+      });
+    });
+
+    it("and leaves the current revision unchanged", async () => {
+      await correctWithBody(body);
+
+      const response = await correct("ref-play-6", 1, play6Revision2);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toStrictEqual(projectionOf(referenceGameAfterCorrection));
+    });
+  });
 });

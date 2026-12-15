@@ -2,6 +2,7 @@ import type { PlayRevision } from "@stats/domain";
 import { z } from "zod";
 import { addContractIssue, toContractIssues, toContractResult } from "./contract-result";
 import type { ContractIssue, ContractResult } from "./contract-result";
+import { correctionReasonSchema } from "./play-correction";
 import { playRevisionV1Schema } from "./play-revision";
 
 type CommandBase = {
@@ -102,7 +103,7 @@ const correctionCommandSchema = z
     expectedPlayRevision: revisionNumber,
     payload: z.strictObject({
       play: playRevisionV1Schema,
-      reason: z.string().refine((reason) => reason.trim() !== "", "The reason must not be blank."),
+      reason: correctionReasonSchema,
     }),
   })
   .superRefine((command, ctx) => checkTargets(command, command.expectedPlayRevision + 1, ctx));
