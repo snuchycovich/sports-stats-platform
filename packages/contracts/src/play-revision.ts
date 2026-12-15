@@ -35,6 +35,16 @@ const unsupportedPayloadVersion: ContractResult<PlayRevision> = {
 };
 
 /**
+ * JSON Schema (draft 2020-12) of the play revisions `parsePlayRevision` accepts, as plain data
+ * to embed in API descriptions; it has no `$schema` key. Refinements are not represented.
+ * See docs/adr/ADR-008-openapi-contract-and-api-reference.md, decision 2.
+ */
+export const playRevisionJsonSchema = (): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(
+    Object.entries(z.toJSONSchema(playRevisionV1Schema)).filter(([key]) => key !== "$schema"),
+  );
+
+/**
  * Parses a play revision envelope. The payload version is read first and selects the parser, so
  * an unsupported version is reported without parsing the observation.
  * See docs/technical/domain-model.md, "Ordered log and revisions".
