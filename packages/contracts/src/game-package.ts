@@ -17,7 +17,7 @@ const teamSides: readonly TeamSide[] = ["home", "away"];
 
 const wholeNumber = z.number().int();
 
-const versionSchema = z.templateLiteral([
+export const versionSchema = z.templateLiteral([
   z.string().min(1),
   "/",
   wholeNumber.min(0),
@@ -40,7 +40,7 @@ const rosterSchema = z.strictObject({
   ),
 });
 
-const fieldPositionSchema = z.discriminatedUnion("side", [
+export const fieldPositionSchema = z.discriminatedUnion("side", [
   z.strictObject({ side: z.enum(["own", "opponent"]), yardLine: wholeNumber.min(1) }),
   z.strictObject({ side: z.literal("midfield") }),
 ]);

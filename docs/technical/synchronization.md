@@ -20,6 +20,8 @@ stateDiagram-v2
 
 Every command has a client-generated `commandId` distinct from the target play ID, `commandType`, `schemaVersion`, stable game/play targets, device and local-sequence diagnostics, applicable expected versions, a structured payload, and a client timestamp. Server identity and organization come from the authenticated session, not trusted payload fields.
 
+The command is the outbox format, not the wire format. The outbox sender maps each command to a call on the resource-oriented play API: the command ID becomes the `Idempotency-Key` header and the expected play revision becomes `If-Match`. See [ADR-007](../adr/ADR-007-resource-oriented-play-api.md).
+
 `expectedPlayRevision` protects corrections. `expectedGameRevision` protects operations whose order or context can affect later plays. Commands are sent in causal order. One primary operator per game is the initial operating constraint, but version checks remain necessary for retries, multiple tabs or devices, and reviewer corrections.
 
 ## Server transaction and idempotency

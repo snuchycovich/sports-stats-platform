@@ -2,6 +2,7 @@ import { STATUS_CODES } from "node:http";
 import {
   BadRequestException,
   Catch,
+  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -17,6 +18,7 @@ import type {
 } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR, HttpAdapterHost } from "@nestjs/core";
 import type { ContractIssue, ContractResult } from "@stats/contracts";
+import type { PlayRevision } from "@stats/domain";
 import { map } from "rxjs";
 import type { Observable } from "rxjs";
 
@@ -29,11 +31,30 @@ export type ApiErrorBody = {
   };
 };
 
+/**
+ * Body of a stale-revision conflict: the error with the current server state.
+ * See docs/technical/synchronization.md, "Conflicts, ordering, and recovery".
+ */
+type ApiConflictBody = {
+  readonly error: {
+    readonly code: "stale_revision";
+    readonly message: string;
+    readonly current: PlayRevision;
+  };
+};
+
 type FailedContractResult = Extract<ContractResult<unknown>, { readonly ok: false }>;
 
 class InvalidPayloadException extends BadRequestException {
   constructor(readonly issues: readonly ContractIssue[]) {
     super("The request payload is invalid.");
+  }
+}
+
+/** Answered with 409 and the current revision; nothing was written. */
+export class StaleRevisionException extends ConflictException {
+  constructor(readonly current: PlayRevision) {
+    super("The play has a newer revision than the expected one.");
   }
 }
 
@@ -69,9 +90,20 @@ const codeOf = (status: number): string => {
     .replaceAll(/^_|_$/g, "");
 };
 
-type ErrorResponse = { readonly status: number; readonly body: ApiErrorBody };
+type ErrorResponse = {
+  readonly status: number;
+  readonly body: ApiErrorBody | ApiConflictBody;
+};
 
 const toErrorResponse = (exception: unknown): ErrorResponse => {
+  if (exception instanceof StaleRevisionException) {
+    return {
+      status: HttpStatus.CONFLICT,
+      body: {
+        error: { code: "stale_revision", message: exception.message, current: exception.current },
+      },
+    };
+  }
   if (exception instanceof InvalidPayloadException) {
     return {
       status: HttpStatus.BAD_REQUEST,
