@@ -32,6 +32,9 @@ type Operation = {
   readonly responses: Readonly<Record<string, unknown>>;
 };
 
+/** A response that may describe headers next to its body. */
+type ResponseWithHeaders = { readonly headers?: Readonly<Record<string, unknown>> };
+
 type OpenApiDocument = {
   readonly openapi: string;
   readonly paths: Readonly<Record<string, Readonly<Record<string, Operation>>>>;
@@ -44,8 +47,8 @@ const expectedOperations: readonly {
   readonly statuses: readonly string[];
 }[] = [
   { method: "get", path: "/health", statuses: ["200"] },
-  { method: "post", path: PLAYS, statuses: ["201", "400", "404"] },
-  { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "428"] },
+  { method: "post", path: PLAYS, statuses: ["201", "400", "404", "409", "422"] },
+  { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "422", "428"] },
   { method: "get", path: PACKAGE, statuses: ["200", "404"] },
 ];
 
@@ -241,6 +244,31 @@ describeWithDatabase("GET /openapi.json", (databaseUrl) => {
     });
   });
 
+  it.each([
+    { method: "post", path: PLAYS, headers: ["idempotency-key", "x-expected-game-revision"] },
+    { method: "put", path: PLAY, headers: ["idempotency-key", "if-match"] },
+  ])("requires the headers of $method $path", async ({ method, path, headers }) => {
+    const operation = (await fetchDocument()).paths[path]?.[method];
+
+    const required = (operation?.parameters ?? [])
+      .filter((parameter) => parameter.in === "header" && parameter.required === true)
+      .map((parameter) => parameter.name.toLowerCase());
+
+    expect(sorted(required)).toStrictEqual(sorted(headers));
+  });
+
+  it.each([
+    { method: "post", path: PLAYS, status: "201" },
+    { method: "put", path: PLAY, status: "200" },
+  ])("describes the revision headers of the $status of $method $path", async (target) => {
+    const operation = (await fetchDocument()).paths[target.path]?.[target.method];
+    const response = operation?.responses[target.status] as ResponseWithHeaders | undefined;
+
+    expect(Object.keys(response?.headers ?? {}).map((name) => name.toLowerCase())).toStrictEqual(
+      expect.arrayContaining(["x-game-revision", "x-projection-game-revision"]),
+    );
+  });
+
   it("requires the expected play revision in If-Match on a correction", async () => {
     const operation = (await fetchDocument()).paths[PLAY]?.["put"];
 
@@ -354,6 +382,56 @@ describeWithDatabase("GET /openapi.json", (databaseUrl) => {
       });
 
       expect(response.status).toBe(409);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("409 on a create at a stale game revision", async () => {
+      const validate = responseSchema(await fetchDocument(), "post", PLAYS, "409");
+      const response = await send("POST", `/games/${gameId}/plays`, play1, {
+        "x-expected-game-revision": "0",
+      });
+
+      expect(response.status).toBe(409);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("422 on a create that reuses an Idempotency-Key", async () => {
+      const validate = responseSchema(await fetchDocument(), "post", PLAYS, "422");
+      const reused = { "idempotency-key": "key-reused" };
+      await send("POST", `/games/${gameId}/plays`, play1, reused);
+
+      const response = await send(
+        "POST",
+        `/games/${gameId}/plays`,
+        { ...play1, orderKey: "z" },
+        reused,
+      );
+
+      expect(response.status).toBe(422);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("422 on a correction that reuses an Idempotency-Key", async () => {
+      const validate = responseSchema(await fetchDocument(), "put", PLAY, "422");
+      for (const play of referenceGameBeforeCorrection) {
+        await send("POST", `/games/${gameId}/plays`, play);
+      }
+      const options = { "if-match": '"1"', "idempotency-key": "key-reused" };
+      await send(
+        "PUT",
+        `/games/${gameId}/plays/ref-play-6`,
+        { play: play6Revision2, reason: "A" },
+        options,
+      );
+
+      const response = await send(
+        "PUT",
+        `/games/${gameId}/plays/ref-play-6`,
+        { play: play6Revision2, reason: "B" },
+        options,
+      );
+
+      expect(response.status).toBe(422);
       expect(validate(await response.json())).toBe(true);
     });
 

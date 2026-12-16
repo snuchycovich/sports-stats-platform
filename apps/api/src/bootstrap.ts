@@ -12,7 +12,8 @@ import type { ContractIssue } from "@stats/contracts";
 import { AppModule } from "./app";
 import { loadConfig } from "./config/config";
 import { loadPreparedGames } from "./game-packages/prepared-games-file";
-import { PLAY_STORE } from "./persistence/persistence";
+import { DATABASE_SETTINGS, PLAY_STORE } from "./persistence/persistence";
+import type { DatabaseSettings } from "./persistence/persistence";
 import type { PlayStore } from "./persistence/play-store";
 import type { ApiConfig } from "./config/config";
 
@@ -70,15 +71,26 @@ export const bootstrap = async (
     return { ok: false, issues: preparedGames.issues };
   }
   const { host, port, logLevel, shutdownTimeoutMs } = config.value;
+  const databaseUrl = env["DATABASE_URL"];
+  const database: DatabaseSettings | undefined =
+    databaseUrl === undefined
+      ? undefined
+      : { url: databaseUrl, schema: env["DATABASE_SCHEMA"] ?? "public" };
   const app = await NestFactory.create(
     {
       module: class BootstrapModule {},
+      global: true,
       imports: [rootModule],
-      providers: [{ provide: SHUTDOWN_TIMEOUT_MS, useValue: shutdownTimeoutMs }, GracefulShutdown],
+      providers: [
+        { provide: SHUTDOWN_TIMEOUT_MS, useValue: shutdownTimeoutMs },
+        { provide: DATABASE_SETTINGS, useValue: database },
+        GracefulShutdown,
+      ],
+      exports: [DATABASE_SETTINGS],
     },
     { logger: [...NEST_LOG_LEVELS[logLevel]] },
   );
-  if (env["DATABASE_URL"] !== undefined) {
+  if (database !== undefined) {
     const store = app.get<PlayStore>(PLAY_STORE);
     await store.migrate();
     for (const game of preparedGames.value) {
