@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router";
 import {
   LiveCaptureScreen,
-  SEED_GAME_ID,
-  createSeedGamePackageSource,
+  createHttpGamePackageSource,
   openCaptureStore,
   restoreCapture,
 } from "./features/live-capture";
@@ -13,7 +12,13 @@ import { labels } from "./shared/i18n/labels";
 
 const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(gameId)}/capture`;
 
-const gamePackageSource = createSeedGamePackageSource();
+/** Where the API is served: the same origin under `/api` unless the build names another URL. */
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api";
+
+const gamePackageSource = createHttpGamePackageSource(API_BASE_URL);
+
+/** The game `/` opens until games can be chosen: the reference game prepared on the API. */
+const DEFAULT_GAME_ID = "ref-game";
 
 const DEVICE_ID_KEY = "statika-device-id";
 
@@ -83,7 +88,7 @@ export const App = () => (
       <ConnectionStatus />
     </header>
     <Routes>
-      <Route path="/" element={<Navigate to={captureRoute(SEED_GAME_ID)} replace />} />
+      <Route path="/" element={<Navigate to={captureRoute(DEFAULT_GAME_ID)} replace />} />
       <Route path="/games/:gameId/capture" element={<CaptureRoute source={gamePackageSource} />} />
     </Routes>
   </BrowserRouter>

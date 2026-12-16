@@ -14,12 +14,38 @@ import { ReviewEntry } from "./ReviewEntry";
 import { SituationList } from "./SituationList";
 import { StatisticsTables } from "./StatisticsTables";
 
+type ReadyLoadedGame = Extract<LoadedGame, { kind: "ready" }>;
+
+/** The prepared game's revision and the version references its results are calculated with. */
+const GamePackageDetails = ({ game }: { readonly game: ReadyLoadedGame }) => {
+  const details = [
+    { term: labels.gameRevision, value: String(game.gameRevision) },
+    { term: labels.ruleset, value: game.setup.versions.ruleset },
+    { term: labels.statisticalPolicy, value: game.setup.versions.statisticalPolicy },
+  ];
+  return (
+    <section aria-labelledby="live-capture-game-package" className="space-y-2">
+      <h2 id="live-capture-game-package" className="text-xl font-semibold">
+        {labels.gamePackage}
+      </h2>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        {details.map(({ term, value }) => (
+          <div key={term} className="contents">
+            <dt className="font-medium">{term}</dt>
+            <dd className="font-mono">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+};
+
 export const ReadyGame = ({
   game,
   captureService,
   initialPlays = [],
   closure,
-}: CaptureScreenProps & { readonly game: Extract<LoadedGame, { kind: "ready" }> }) => {
+}: CaptureScreenProps & { readonly game: ReadyLoadedGame }) => {
   const [snapshot, setSnapshot] = useState<{
     readonly output: EngineOutput;
     readonly plays: readonly PlayRevision[];
@@ -128,6 +154,7 @@ export const ReadyGame = ({
           )}
         </section>
       </div>
+      <GamePackageDetails game={game} />
       <StatisticsTables setup={game.setup} output={output} />
       <EngineIssues issues={output.issues} plays={plays} />
       {savePlay !== undefined && (

@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.web.json",
+  "compilerOptions": {
+    // vite.config.ts runs in Node, which needs the file extensions of the files it imports.
+    "allowImportingTsExtensions": true
+  },
   "include": ["src", "e2e", "playwright.config.ts", "vite.config.ts"]
 }

@@ -24,6 +24,7 @@ const { gameId } = referenceGameSetup;
 
 const PLAYS = "/games/{gameId}/plays";
 const PLAY = "/games/{gameId}/plays/{playId}";
+const PACKAGE = "/games/{gameId}/package";
 const JSON_MEDIA_TYPE = "application/json";
 const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 
@@ -51,6 +52,7 @@ const expectedOperations: readonly {
   { method: "get", path: "/health", statuses: ["200"] },
   { method: "post", path: PLAYS, statuses: ["201", "400", "404"] },
   { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "428"] },
+  { method: "get", path: PACKAGE, statuses: ["200", "404"] },
 ];
 
 const playAt = (plays: readonly PlayRevision[], index: number): PlayRevision => {
@@ -208,6 +210,49 @@ describe("GET /openapi.json", () => {
       expect(sorted(Object.keys(operation?.responses ?? {}))).toStrictEqual(statuses);
     },
   );
+
+  describe("the game package operation", () => {
+    it("requires the gameId path parameter", async () => {
+      const operation = (await fetchDocument()).paths[PACKAGE]?.["get"];
+
+      expect(operation?.parameters).toStrictEqual([
+        expect.objectContaining({ name: "gameId", in: "path", required: true }),
+      ]);
+    });
+
+    it.each([
+      { status: "200", schema: "GamePackage" },
+      { status: "404", schema: "ApiError" },
+    ])("documents $status with the $schema schema", async ({ status, schema }) => {
+      const operation = (await fetchDocument()).paths[PACKAGE]?.["get"];
+
+      expect(operation?.responses[status]).toMatchObject({
+        content: { [JSON_MEDIA_TYPE]: { schema: { $ref: `#/components/schemas/${schema}` } } },
+      });
+    });
+
+    it("matches the real 200 response", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", PACKAGE, "200");
+      const response = await fetch(`${baseUrl()}/games/${gameId}/package`);
+
+      expect(response.status).toBe(200);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("matches the real 404 response for an unknown game", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", PACKAGE, "404");
+      const response = await fetch(`${baseUrl()}/games/unknown-game/package`);
+
+      expect(response.status).toBe(404);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("describes the package rather than any object", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", PACKAGE, "200");
+
+      expect(validate({})).toBe(false);
+    });
+  });
 
   it("requires the expected play revision in If-Match on a correction", async () => {
     const operation = (await fetchDocument()).paths[PLAY]?.["put"];

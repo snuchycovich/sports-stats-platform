@@ -12,7 +12,7 @@ import {
   Put,
 } from "@nestjs/common";
 import { parsePlayCorrection, parsePlayRevision } from "@stats/contracts";
-import type { ContractIssue, ContractResult, GamePackage } from "@stats/contracts";
+import type { ContractIssue, ContractResult } from "@stats/contracts";
 import { calculateGame, findRuleset, yardsWithinField } from "@stats/domain";
 import type {
   EngineOutput,
@@ -22,11 +22,10 @@ import type {
   Ruleset,
 } from "@stats/domain";
 import { StaleRevisionException } from "../errors/error-format";
+import { GamePackagesModule, PreparedGames } from "../game-packages/game-packages";
 import { createInMemoryPlayLog } from "./play-log";
 import type { PlayLog } from "./play-log";
 
-/** Games the API can record plays for, until games are prepared on the server (ISSUE-027). */
-const PREPARED_GAMES = "PREPARED_GAMES";
 const PLAY_LOG = Symbol("PLAY_LOG");
 
 type Path = readonly (string | number)[];
@@ -99,7 +98,7 @@ const expectedRevisionOf = (ifMatch: string | undefined): number => {
 @Controller("games/:gameId/plays")
 class PlaysController {
   constructor(
-    @Inject(PREPARED_GAMES) private readonly games: readonly GamePackage[],
+    @Inject(PreparedGames) private readonly games: PreparedGames,
     @Inject(PLAY_LOG) private readonly playLog: PlayLog,
   ) {}
 
@@ -162,7 +161,7 @@ class PlaysController {
   }
 
   private game(gameId: string): { readonly setup: GameSetup; readonly ruleset: Ruleset } {
-    const setup = this.games.find((game) => game.setup.gameId === gameId)?.setup;
+    const setup = this.games.find(gameId)?.setup;
     if (setup === undefined) {
       throw new NotFoundException("The game does not exist.");
     }
@@ -179,10 +178,8 @@ class PlaysController {
 }
 
 @Module({
+  imports: [GamePackagesModule],
   controllers: [PlaysController],
-  providers: [
-    { provide: PREPARED_GAMES, useValue: [] },
-    { provide: PLAY_LOG, useFactory: createInMemoryPlayLog },
-  ],
+  providers: [{ provide: PLAY_LOG, useFactory: createInMemoryPlayLog }],
 })
 export class PlaysModule {}
