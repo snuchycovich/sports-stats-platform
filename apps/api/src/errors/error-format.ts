@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Catch,
   ConflictException,
+  GoneException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -41,6 +42,16 @@ type ApiConflictBody = {
     readonly code: "stale_revision";
     readonly message: string;
     readonly current: PlayRevision;
+  };
+};
+
+/** Body of an expired cursor: where to fetch a snapshot, and the current game revision. */
+type ApiCursorExpiredBody = {
+  readonly error: {
+    readonly code: "cursor_expired";
+    readonly message: string;
+    readonly snapshot: string;
+    readonly current: { readonly gameRevision: number };
   };
 };
 
@@ -86,6 +97,19 @@ export class IdempotencyKeyReusedException extends UnprocessableEntityException 
 export class InvalidCursorException extends BadRequestException {
   constructor() {
     super("The after cursor must be a cursor of this game, as returned by the API.");
+  }
+}
+
+/**
+ * Answered with 410: the server cannot serve changes from this cursor. The client fetches a
+ * snapshot, then resumes from the cursor of that snapshot.
+ */
+export class CursorExpiredException extends GoneException {
+  constructor(
+    readonly snapshotPath: string,
+    readonly currentGameRevision: number,
+  ) {
+    super("The cursor is outside the changes this server can serve; fetch a fresh snapshot.");
   }
 }
 
@@ -137,7 +161,7 @@ const codeOf = (status: number): string => {
 
 type ErrorResponse = {
   readonly status: number;
-  readonly body: ApiErrorBody | ApiConflictBody | ApiStaleGameRevisionBody;
+  readonly body: ApiErrorBody | ApiConflictBody | ApiStaleGameRevisionBody | ApiCursorExpiredBody;
 };
 
 const toErrorResponse = (exception: unknown): ErrorResponse => {
@@ -146,6 +170,19 @@ const toErrorResponse = (exception: unknown): ErrorResponse => {
       status: HttpStatus.CONFLICT,
       body: {
         error: { code: "stale_revision", message: exception.message, current: exception.current },
+      },
+    };
+  }
+  if (exception instanceof CursorExpiredException) {
+    return {
+      status: HttpStatus.GONE,
+      body: {
+        error: {
+          code: "cursor_expired",
+          message: exception.message,
+          snapshot: exception.snapshotPath,
+          current: { gameRevision: exception.currentGameRevision },
+        },
       },
     };
   }

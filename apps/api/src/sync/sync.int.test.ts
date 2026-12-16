@@ -232,3 +232,93 @@ describeWithDatabase("GET /games/:gameId/changes", (databaseUrl) => {
     expect(response.status).toBe(404);
   });
 });
+
+describeWithDatabase(
+  "GET /games/:gameId/changes with a cursor the server cannot serve",
+  (databaseUrl) => {
+    /** Prepared at revision 5: changes can be read from cursor 5 onward, and no earlier. */
+    const firstSupportedRevision = 5;
+    const baseUrl = serveWithPreparedGame(databaseUrl, {
+      setup: referenceGameSetup,
+      gameRevision: firstSupportedRevision,
+    });
+    const send = sendIn(baseUrl);
+    const [play1, play2, play3] = referenceGameBeforeCorrection;
+    if (play1 === undefined || play2 === undefined || play3 === undefined) {
+      throw new Error("The fixture has fewer than three plays");
+    }
+
+    const record = (play: PlayRevision, expectedGameRevision: number) =>
+      send(
+        "POST",
+        `${gamePath}/plays`,
+        { "x-expected-game-revision": String(expectedGameRevision) },
+        play,
+      );
+
+    const readChanges = (cursor: string) =>
+      fetch(`${baseUrl()}${gamePath}/changes?after=${encodeURIComponent(cursor)}`);
+
+    /** Two plays recorded: the game is at revision 7. */
+    const recordTwoPlays = async (): Promise<void> => {
+      await record(play1, firstSupportedRevision);
+      await record(play2, firstSupportedRevision + 1);
+    };
+
+    it.each([
+      { name: "below the first supported cursor", gameRevision: firstSupportedRevision - 1 },
+      { name: "ahead of the server", gameRevision: firstSupportedRevision + 3 },
+    ])(
+      "answers 410 cursor_expired with a snapshot instruction for a cursor $name",
+      async (cursor) => {
+        await recordTwoPlays();
+
+        const response = await readChanges(encodeCursor(gameId, cursor.gameRevision));
+
+        expect(response.status).toBe(410);
+        expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+        expect(await response.json()).toStrictEqual({
+          error: {
+            code: "cursor_expired",
+            message: expect.stringMatching(/.+/),
+            snapshot: `${gamePath}/snapshot`,
+            current: { gameRevision: firstSupportedRevision + 2 },
+          },
+        });
+      },
+    );
+
+    it("serves the first supported cursor, from the first change after it", async () => {
+      await recordTwoPlays();
+
+      const response = await readChanges(encodeCursor(gameId, firstSupportedRevision));
+      const body = (await response.json()) as Changes;
+
+      expect(response.status).toBe(200);
+      expect(body.changes.map((change) => change.gameRevision)).toStrictEqual([6, 7]);
+    });
+
+    it("lets the client resume from the cursor of a fresh snapshot after an expired cursor", async () => {
+      await recordTwoPlays();
+      const expired = await readChanges(encodeCursor(gameId, firstSupportedRevision - 1));
+      const instruction = (await expired.json()) as {
+        readonly error: { readonly snapshot: string };
+      };
+
+      const snapshot = (await (
+        await fetch(`${baseUrl()}${instruction.error.snapshot}`)
+      ).json()) as Snapshot;
+      const upToDate = await readChanges(snapshot.cursor);
+      await record(play3, snapshot.gameRevision);
+      const afterWrite = await readChanges(snapshot.cursor);
+
+      expect(expired.status).toBe(410);
+      expect(snapshot.gameRevision).toBe(firstSupportedRevision + 2);
+      expect(upToDate.status).toBe(200);
+      expect(((await upToDate.json()) as Changes).changes).toStrictEqual([]);
+      expect(((await afterWrite.json()) as Changes).changes).toStrictEqual([
+        { cursor: expect.stringMatching(/.+/), gameRevision: 8, play: copyOf(play3) },
+      ]);
+    });
+  },
+);

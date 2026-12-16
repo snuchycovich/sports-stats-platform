@@ -53,7 +53,7 @@ const expectedOperations: readonly {
   { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "422", "428"] },
   { method: "get", path: PACKAGE, statuses: ["200", "404"] },
   { method: "get", path: SNAPSHOT, statuses: ["200", "404"] },
-  { method: "get", path: CHANGES, statuses: ["200", "400", "404"] },
+  { method: "get", path: CHANGES, statuses: ["200", "400", "404", "410"] },
 ];
 
 const playAt = (plays: readonly PlayRevision[], index: number): PlayRevision => {
@@ -361,6 +361,20 @@ describeWithDatabase("GET /openapi.json", (databaseUrl) => {
       );
 
       expect(response.status).toBe(404);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("matches the real 410 response for a cursor ahead of the server", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", CHANGES, "410");
+      const cursor = Buffer.from(JSON.stringify({ gameId, gameRevision: 99 })).toString(
+        "base64url",
+      );
+
+      const response = await fetch(
+        `${baseUrl()}/games/${gameId}/changes?after=${encodeURIComponent(cursor)}`,
+      );
+
+      expect(response.status).toBe(410);
       expect(validate(await response.json())).toBe(true);
     });
 

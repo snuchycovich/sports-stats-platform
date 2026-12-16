@@ -1,7 +1,7 @@
 import { Controller, Get, Inject, Module, NotFoundException, Param, Query } from "@nestjs/common";
 import { ENGINE_VERSION, calculateGame, findRuleset } from "@stats/domain";
 import type { EngineOutput, EngineVersionReferences, PlayRevision } from "@stats/domain";
-import { InvalidCursorException } from "../errors/error-format";
+import { CursorExpiredException, InvalidCursorException } from "../errors/error-format";
 import { PLAY_STORE, PersistenceModule } from "../persistence/persistence";
 import type { PlayStore } from "../persistence/play-store";
 import { decodeCursor, encodeCursor } from "./cursor";
@@ -71,6 +71,12 @@ class SyncController {
     const result = await this.store.changesAfter(gameId, afterRevision);
     if (result === undefined) {
       throw new NotFoundException("The game is not prepared.");
+    }
+    if (result.kind === "expired") {
+      throw new CursorExpiredException(
+        `/games/${gameId}/snapshot`,
+        result.gamePackage.gameRevision,
+      );
     }
     const { setup, gameRevision } = result.gamePackage;
     const changes = result.changes.map((change) => ({

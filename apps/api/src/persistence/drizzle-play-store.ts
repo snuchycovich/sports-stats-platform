@@ -234,12 +234,24 @@ const changesAfter = (
       if (gamePackage === undefined) {
         return undefined;
       }
+      const [game] = await tx
+        .select({ firstSupported: games.changesFromRevision })
+        .from(games)
+        .where(eq(games.gameId, gameId));
+      if (
+        game === undefined ||
+        afterRevision < game.firstSupported ||
+        afterRevision > gamePackage.gameRevision
+      ) {
+        return { kind: "expired", gamePackage };
+      }
       const rows = await tx
         .select()
         .from(playRevisions)
         .where(and(eq(playRevisions.gameId, gameId), gt(playRevisions.gameRevision, afterRevision)))
         .orderBy(asc(playRevisions.gameRevision));
       return {
+        kind: "changes",
         gamePackage,
         changes: rows.flatMap((row) =>
           row.gameRevision === null

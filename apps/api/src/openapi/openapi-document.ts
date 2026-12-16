@@ -125,6 +125,29 @@ const errorSchemas: Readonly<Record<string, JsonSchema>> = {
     required: ["changes", "nextCursor", "gameRevision", "projection"],
     additionalProperties: false,
   },
+  CursorExpiredError: {
+    type: "object",
+    properties: {
+      error: {
+        type: "object",
+        properties: {
+          code: { const: "cursor_expired" },
+          message: { type: "string" },
+          snapshot: { type: "string" },
+          current: {
+            type: "object",
+            properties: { gameRevision: { type: "integer" } },
+            required: ["gameRevision"],
+            additionalProperties: false,
+          },
+        },
+        required: ["code", "message", "snapshot", "current"],
+        additionalProperties: false,
+      },
+    },
+    required: ["error"],
+    additionalProperties: false,
+  },
   StaleGameRevisionError: {
     type: "object",
     properties: {
@@ -259,6 +282,10 @@ export const createOpenApiDocument = (): JsonSchema => ({
             "`invalid_cursor`: the cursor is missing, malformed, or belongs to another game.",
           ),
           "404": unknownGame,
+          "410": json(
+            "`cursor_expired`: the server cannot serve changes from this cursor, because it is below the first cursor the game supports or ahead of the server. Fetch the snapshot at `snapshot`, then resume from its cursor. `current.gameRevision` is the game's current revision.",
+            ref("CursorExpiredError"),
+          ),
         },
       },
     },

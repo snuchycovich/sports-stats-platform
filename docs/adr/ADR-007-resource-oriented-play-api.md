@@ -80,3 +80,32 @@ A response that is lost after the command committed is therefore safe to retry w
 - A correction's reason takes part in the receipt fingerprint but is not stored. Receipts written before the reason joined the fingerprint no longer match their corrections.
 - The in-memory play log of the first slice is removed. The API reads games and plays from PostgreSQL, configured by `DATABASE_URL` and `DATABASE_SCHEMA`; `bootstrap` migrates the schema and prepares the games of `PREPARED_GAMES_FILE` at startup.
 - The OpenAPI document describes these headers, responses, and errors, and its tests compare them with real responses.
+
+## Update, 16 December 2026: recovering server changes (GitHub #75)
+
+Decision 1 listed reads as `GET` routes under the game. Two of them let a client catch up after a reconnection, as [synchronization](../technical/synchronization.md) requires. The web outbox integration is ISSUE-031 (#76); this section is the server side only. The write contracts above are unchanged.
+
+### Routes
+
+- `GET /games/{gameId}/snapshot` returns `gameId`, `gameRevision`, `cursor`, the current revision of every play, and the projection calculated from exactly those plays. Its `versions` are the projection metadata. The plays, the revision, and the setup are read in one repeatable-read transaction, so the metadata describes the state that was used.
+- `GET /games/{gameId}/changes?after={cursor}` returns `changes`, `nextCursor`, `gameRevision`, and `projection.versions`. Each change is `{ cursor, gameRevision, play }`: the play revision that one command wrote, at the game revision it committed at. Changes come in game revision order, never in play revision or `orderKey` order, which mean other things. `nextCursor` covers the last change returned, or is `after` when the client is up to date, which is a successful empty response.
+
+### Cursor
+
+A cursor is opaque and scoped to one game. A client stores it and sends it back unchanged; it never reads or builds one. Today it encodes the game and a game revision. Every accepted command advances the game revision by one, so a game revision identifies exactly one change. A client advances its cursor only after applying a changes response or a snapshot, and persists the cursor together with the state it applied. `X-Game-Revision` of a write response acknowledges the submitted command; it does not move the download cursor.
+
+### Persistence
+
+`play_revisions.game_revision` records the game revision of the command that wrote each retained play revision, in the same transaction as the write. `games.changes_from_revision` is the first cursor a game can serve: the revision at which the game was created or prepared, or its revision when the migration ran. Play revisions written before the migration keep a null game revision, because it cannot be recovered. The full history is kept; there is no retention window yet.
+
+### Errors
+
+- `400 invalid_cursor`: `after` is missing, malformed, or belongs to another game.
+- `410 cursor_expired`: the cursor is below the game's first supported cursor, or ahead of the server's current revision, for example after a restore. The body carries `snapshot`, the path to fetch, and `current.gameRevision`. The client fetches the snapshot and resumes from its cursor.
+- `404 not_found`: the game is not prepared.
+
+### Consequences
+
+- A boundary of revision 37 means a cursor at 37 is served from change 38 onward, and a cursor below 37 expires.
+- Pruning old history later changes `changes_from_revision` and needs no change to the contract.
+- `packages/contracts` has no schema for these responses yet. ISSUE-031 needs one to validate them in the browser.
