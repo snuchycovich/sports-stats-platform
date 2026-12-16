@@ -23,3 +23,9 @@ Review the test and the report of the expected failure. When you approve that te
 ```
 
 If you resume in a new session, state that the test was approved and include its path, behavior, and expected failure. Use ChatGPT when an issue needs a rule clarified, an architectural choice, or an independent review. Capture the resulting decision in the issue or its referenced documentation.
+
+## Choose a model
+
+OpenCode defaults to Sonnet 5.5 `medium` in this repository. Use it for well-defined contract, component, and API work. Keep the same model across RED and GREEN when it is making progress.
+
+Use `/models` to select Opus for work that crosses layers or depends on ambiguous invariants, such as a database commit followed by a transport failure. Switch when attempts repeat without new evidence. Keep the accepted test, exact failure, and scoped diff in the handoff. The TDD commands use the model selected in your session.
