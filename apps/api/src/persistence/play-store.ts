@@ -1,3 +1,4 @@
+import type { GamePackage } from "@stats/contracts";
 import type { PlayRevision } from "@stats/domain";
 
 /**
@@ -54,6 +55,16 @@ export type PlayStore = {
   readonly migrate: () => Promise<void>;
   /** Creates a game at revision 0. */
   readonly createGame: (gameId: string) => Promise<void>;
+  /**
+   * Stores a game's setup in relational rows. A new game starts at the package's revision; a
+   * game already stored keeps its current revision and gets the new setup.
+   */
+  readonly prepareGame: (gamePackage: GamePackage) => Promise<void>;
+  /**
+   * The stored package of a prepared game, validated with the shared contract; `undefined`
+   * when the game is unknown or was created without a setup.
+   */
+  readonly loadGamePackage: (gameId: string) => Promise<GamePackage | undefined>;
   readonly appendPlay: (command: AppendPlayCommand) => Promise<AppendPlayResult>;
   readonly correctPlay: (command: CorrectPlayCommand) => Promise<CorrectPlayResult>;
   /** Current revision of each play, ordered by `orderKey`. */
