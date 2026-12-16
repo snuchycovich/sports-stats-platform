@@ -16,18 +16,6 @@ Work from the repository root and use [AGENTS.md](../../AGENTS.md) for repositor
 
 For a complex issue, ask for a read-only plan first. Identify criteria already covered on the branch, dependencies, and the remaining TDD cycles. Record any clarified rules or architectural decisions in the issue or its referenced documentation.
 
-### Optional OpenCode commands
-
-OpenCode users can invoke the same workflow with the project commands:
-
-```text
-/issue-plan docs/github-issues/029-idempotent-commands.md
-/tdd-red docs/github-issues/029-idempotent-commands.md Cover a retry after the first command committed but its response was lost.
-/tdd-green
-```
-
-Use either a draft path that exists in your checkout or a published issue reference. Run `/issue-plan` when you need a plan and switch back to Build mode before RED. Wait for RED and approve the test before invoking GREEN.
-
 ## Measure the five-issue pilot
 
 Keep the RED approval and handover checks consistent across issues. Record active work time from opening the issue to acceptance, interventions, and review rounds requiring edits. Use the usage counters available in your tool. If the issue spans several sessions, sum their counters. Leave missing measurements blank.
