@@ -5,9 +5,7 @@ disable-model-invocation: true
 argument-hint: <issue path, GitHub issue, or spec> [behavior]
 ---
 
-Run the red step in `AGENTS.md` for the supplied issue or spec and selected behavior. If this file was expanded as a command, use the arguments below.
-
-$ARGUMENTS
+Run the red step in `AGENTS.md` for the supplied issue or spec and selected behavior.
 
 1. Resolve the issue source as described in `docs/development/ai-workflow.md`. Read the acceptance criteria, and existing tests and entry points on this branch. Respect the issue scope and reuse existing fixtures and public interfaces. Pick one coherent behavior for this cycle. If the selection is material and ambiguous, ask which behavior to test.
 2. Add the smallest test that observes the behavior through the appropriate entry point. Follow existing test placement for the package, including integration and component tests. Apply domain invariants when the behavior belongs to the domain. Edit test code only.
