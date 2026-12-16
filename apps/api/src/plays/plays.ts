@@ -186,6 +186,7 @@ class PlaysController {
       gameId,
       expectedPlayRevision: expectedRevision,
       play: valid.value.play,
+      reason: correction.value.reason,
     });
     if (result.kind === "conflict") {
       throw new StaleRevisionException(result.current);

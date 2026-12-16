@@ -14,7 +14,8 @@ export type AppendPlayCommand = {
 
 /**
  * Replaces the current revision of a play, at the play revision the client last saw. The
- * previous revision is retained as history.
+ * previous revision is retained as history. The reason takes part in the command's fingerprint,
+ * so a retry that changes it is a reused command ID.
  * See docs/technical/synchronization.md, "Server transaction and idempotency".
  */
 export type CorrectPlayCommand = {
@@ -22,6 +23,7 @@ export type CorrectPlayCommand = {
   readonly gameId: string;
   readonly expectedPlayRevision: number;
   readonly play: PlayRevision;
+  readonly reason: string;
 };
 
 /** The change was stored with its retained revision and command receipt in one transaction. */

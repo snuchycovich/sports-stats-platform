@@ -65,6 +65,7 @@ const correctionOfPlay6: CorrectPlayCommand = deepFreeze({
   gameId,
   expectedPlayRevision: 1,
   play: play6Revision2,
+  reason: "Wrong yardage",
 });
 
 const appendAll = async (store: PlayStore, plays: readonly PlayRevision[]) => {

@@ -559,6 +559,69 @@ describeWithDatabase("PUT /games/:gameId/plays/:playId", (databaseUrl) => {
     });
   });
 
+  describe.each([
+    {
+      name: "another play content",
+      ifMatch: 1,
+      play: rushWithYards(play6Revision1, 2, 9),
+    },
+    {
+      name: "another expected play revision",
+      ifMatch: 2,
+      play: rushWithYards(play6Revision2, 3, 9),
+    },
+  ])("reusing an Idempotency-Key with $name", ({ ifMatch, play }) => {
+    const putWithKey = (expectedRevision: number, body: unknown) =>
+      fetch(`${baseUrl()}${playsPath}/ref-play-6`, {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          "if-match": `"${expectedRevision}"`,
+          "idempotency-key": "key-reused",
+        },
+        body: JSON.stringify({ play: body, reason: "Wrong yardage" }),
+      });
+
+    it("answers 422 idempotency_key_reused and writes nothing", async () => {
+      const first = await putWithKey(1, play6Revision2);
+      const revisionAfterFirst = await currentGameRevision(baseUrl);
+
+      const response = await putWithKey(ifMatch, play);
+
+      expect(first.status).toBe(200);
+      expect(response.status).toBe(422);
+      expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+      expect(await response.json()).toStrictEqual({
+        error: { code: "idempotency_key_reused", message: expect.stringMatching(/.+/) },
+      });
+      expect(await currentGameRevision(baseUrl)).toBe(revisionAfterFirst);
+    });
+  });
+
+  it("answers 422 idempotency_key_reused when the key is reused with another reason", async () => {
+    const putWithReason = (reason: string) =>
+      fetch(`${baseUrl()}${playsPath}/ref-play-6`, {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          "if-match": '"1"',
+          "idempotency-key": "key-reason",
+        },
+        body: JSON.stringify({ play: play6Revision2, reason }),
+      });
+    const first = await putWithReason("Wrong yardage");
+    const revisionAfterFirst = await currentGameRevision(baseUrl);
+
+    const response = await putWithReason("Wrong player");
+
+    expect(first.status).toBe(200);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toStrictEqual({
+      error: { code: "idempotency_key_reused", message: expect.stringMatching(/.+/) },
+    });
+    expect(await currentGameRevision(baseUrl)).toBe(revisionAfterFirst);
+  });
+
   it("replaces the current revision and returns the corrected projection", async () => {
     const response = await correct("ref-play-6", 1, play6Revision2);
 
