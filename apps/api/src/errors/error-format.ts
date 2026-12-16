@@ -82,6 +82,13 @@ export class IdempotencyKeyReusedException extends UnprocessableEntityException 
   }
 }
 
+/** Answered with 400; the cursor is missing, malformed, or belongs to another game. */
+export class InvalidCursorException extends BadRequestException {
+  constructor() {
+    super("The after cursor must be a cursor of this game, as returned by the API.");
+  }
+}
+
 /** Answered with 400; the write needs an `Idempotency-Key` so that it can be retried safely. */
 export class IdempotencyKeyRequiredException extends BadRequestException {
   constructor() {
@@ -140,6 +147,12 @@ const toErrorResponse = (exception: unknown): ErrorResponse => {
       body: {
         error: { code: "stale_revision", message: exception.message, current: exception.current },
       },
+    };
+  }
+  if (exception instanceof InvalidCursorException) {
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      body: { error: { code: "invalid_cursor", message: exception.message } },
     };
   }
   if (exception instanceof IdempotencyKeyReusedException) {

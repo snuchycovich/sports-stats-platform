@@ -228,10 +228,10 @@ describeWithDatabase("Drizzle play store, prepared games", (databaseUrl) => {
     const insertGame = (homeTeamId: string, awayTeamId: string) =>
       database.query(
         `INSERT INTO "${database.schema()}"."games"
-           (game_id, revision, home_team_id, away_team_id, starting_possession,
-            starting_ball_side, starting_ball_yard_line, ruleset_version,
+           (game_id, revision, changes_from_revision, home_team_id, away_team_id,
+            starting_possession, starting_ball_side, starting_ball_yard_line, ruleset_version,
             statistical_policy_version)
-         VALUES ('ghost-game', 1, $1, $2, 'home', 'own', 25,
+         VALUES ('ghost-game', 1, 1, $1, $2, 'home', 'own', 25,
                  'prototype-tackle/0.1.0', 'prototype-rush-pass/0.1.0')`,
         [homeTeamId, awayTeamId],
       );
@@ -583,6 +583,22 @@ describeWithDatabase("Drizzle play store migrations", (databaseUrl) => {
 
     expect(await appliedMigrations()).toBe(applied);
     await expectPreservedData(store);
+  });
+
+  it("starts the supported changes of an existing game at its current revision, with no revision for legacy plays", async () => {
+    await database.open().store.migrate();
+
+    expect(
+      await database.query(
+        `SELECT game_id, changes_from_revision FROM "${database.schema()}"."games" WHERE game_id = $1`,
+        [gameId],
+      ),
+    ).toStrictEqual([{ game_id: gameId, changes_from_revision: 7 }]);
+    expect(
+      await database.query(
+        `SELECT DISTINCT game_revision FROM "${database.schema()}"."play_revisions"`,
+      ),
+    ).toStrictEqual([{ game_revision: null }]);
   });
 
   it("lets a migrated database store prepared games next to the existing ones", async () => {

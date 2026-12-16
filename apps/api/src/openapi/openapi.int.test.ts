@@ -19,6 +19,8 @@ const { gameId } = referenceGameSetup;
 const PLAYS = "/games/{gameId}/plays";
 const PLAY = "/games/{gameId}/plays/{playId}";
 const PACKAGE = "/games/{gameId}/package";
+const SNAPSHOT = "/games/{gameId}/snapshot";
+const CHANGES = "/games/{gameId}/changes";
 const JSON_MEDIA_TYPE = "application/json";
 const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 
@@ -50,6 +52,8 @@ const expectedOperations: readonly {
   { method: "post", path: PLAYS, statuses: ["201", "400", "404", "409", "422"] },
   { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "422", "428"] },
   { method: "get", path: PACKAGE, statuses: ["200", "404"] },
+  { method: "get", path: SNAPSHOT, statuses: ["200", "404"] },
+  { method: "get", path: CHANGES, statuses: ["200", "400", "404"] },
 ];
 
 const playAt = (plays: readonly PlayRevision[], index: number): PlayRevision => {
@@ -267,6 +271,104 @@ describeWithDatabase("GET /openapi.json", (databaseUrl) => {
     expect(Object.keys(response?.headers ?? {}).map((name) => name.toLowerCase())).toStrictEqual(
       expect.arrayContaining(["x-game-revision", "x-projection-game-revision"]),
     );
+  });
+
+  describe("the game snapshot operation", () => {
+    it("requires the gameId path parameter", async () => {
+      const operation = (await fetchDocument()).paths[SNAPSHOT]?.["get"];
+
+      expect(operation?.parameters).toStrictEqual([
+        expect.objectContaining({ name: "gameId", in: "path", required: true }),
+      ]);
+    });
+
+    it("matches the real 200 response, with plays recorded", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", SNAPSHOT, "200");
+      for (const play of referenceGameBeforeCorrection) {
+        await send("POST", `/games/${gameId}/plays`, play);
+      }
+
+      const response = await fetch(`${baseUrl()}/games/${gameId}/snapshot`);
+
+      expect(response.status).toBe(200);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("matches the real 404 response for an unknown game", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", SNAPSHOT, "404");
+      const response = await fetch(`${baseUrl()}/games/unknown-game/snapshot`);
+
+      expect(response.status).toBe(404);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("describes the snapshot rather than any object", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", SNAPSHOT, "200");
+
+      expect(validate({})).toBe(false);
+    });
+  });
+
+  describe("the game changes operation", () => {
+    const readCursor = async (): Promise<string> =>
+      (
+        (await (await fetch(`${baseUrl()}/games/${gameId}/snapshot`)).json()) as {
+          readonly cursor: string;
+        }
+      ).cursor;
+
+    it("requires the gameId path and the after query parameters", async () => {
+      const operation = (await fetchDocument()).paths[CHANGES]?.["get"];
+
+      expect(operation?.parameters).toStrictEqual([
+        expect.objectContaining({ name: "gameId", in: "path", required: true }),
+        expect.objectContaining({ name: "after", in: "query", required: true }),
+      ]);
+    });
+
+    it("matches the real 200 response, with changes after the cursor", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", CHANGES, "200");
+      const cursor = await readCursor();
+      for (const play of referenceGameBeforeCorrection) {
+        await send("POST", `/games/${gameId}/plays`, play);
+      }
+
+      const response = await fetch(
+        `${baseUrl()}/games/${gameId}/changes?after=${encodeURIComponent(cursor)}`,
+      );
+      const body: unknown = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(validate(body)).toBe(true);
+      expect(body).toMatchObject({ changes: expect.arrayContaining([expect.anything()]) });
+    });
+
+    it("matches the real 400 response for a cursor that is not ours", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", CHANGES, "400");
+      const response = await fetch(`${baseUrl()}/games/${gameId}/changes?after=nope`);
+
+      expect(response.status).toBe(400);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("matches the real 404 response for an unknown game", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", CHANGES, "404");
+      const cursor = Buffer.from(
+        JSON.stringify({ gameId: "unknown-game", gameRevision: 0 }),
+      ).toString("base64url");
+      const response = await fetch(
+        `${baseUrl()}/games/unknown-game/changes?after=${encodeURIComponent(cursor)}`,
+      );
+
+      expect(response.status).toBe(404);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("describes the changes rather than any object", async () => {
+      const validate = responseSchema(await fetchDocument(), "get", CHANGES, "200");
+
+      expect(validate({})).toBe(false);
+    });
   });
 
   it("requires the expected play revision in If-Match on a correction", async () => {

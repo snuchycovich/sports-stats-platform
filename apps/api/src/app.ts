@@ -5,6 +5,7 @@ import { GamePackagesModule } from "./game-packages/game-packages";
 import { HealthModule } from "./health/health";
 import { OpenApiModule } from "./openapi/openapi";
 import { PlaysModule } from "./plays/plays";
+import { SyncModule } from "./sync/sync";
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { PlaysModule } from "./plays/plays";
     HealthModule,
     GamePackagesModule,
     PlaysModule,
+    SyncModule,
     OpenApiModule,
     ApiReferenceModule,
   ],

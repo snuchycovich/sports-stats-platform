@@ -20,6 +20,11 @@ export const games = pgTable(
   {
     gameId: text("game_id").primaryKey(),
     revision: integer("revision").notNull(),
+    /**
+     * The first cursor that changes can be read from: the game revision at which the game was
+     * created or prepared, or at which this column was added. A cursor below it is not served.
+     */
+    changesFromRevision: integer("changes_from_revision").notNull(),
     homeTeamId: text("home_team_id"),
     awayTeamId: text("away_team_id"),
     startingPossession: text("starting_possession"),
@@ -79,10 +84,16 @@ export const plays = pgTable("plays", playColumns(), (table) => [
   primaryKey({ columns: [table.gameId, table.playId] }),
 ]);
 
-/** Every retained revision, including the current one. */
-export const playRevisions = pgTable("play_revisions", playColumns(), (table) => [
-  primaryKey({ columns: [table.gameId, table.playId, table.revision] }),
-]);
+/**
+ * Every retained revision, including the current one. `gameRevision` is the game revision of the
+ * command that wrote it, so changes can be read in game revision order. It is null for revisions
+ * written before it was recorded; their game revision cannot be recovered.
+ */
+export const playRevisions = pgTable(
+  "play_revisions",
+  { ...playColumns(), gameRevision: integer("game_revision") },
+  (table) => [primaryKey({ columns: [table.gameId, table.playId, table.revision] })],
+);
 
 export const commandReceipts = pgTable("command_receipts", {
   commandId: text("command_id").primaryKey(),
