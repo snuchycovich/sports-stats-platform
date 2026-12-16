@@ -1,15 +1,15 @@
 ---
 name: tdd-red
-description: TDD red step. Write only the failing test for the given spec.
+description: Verify a failing test for one behavior specified by an issue, test plan, or inline requirement.
 disable-model-invocation: true
-argument-hint: <spec>
+argument-hint: <issue path or spec> [behavior]
 ---
-Run the red step of the TDD cycle in AGENTS.md for this spec:
+
+Run the red step in `AGENTS.md` for the supplied issue path or spec and selected behavior. If this file was expanded as a command, use the arguments below.
 
 $ARGUMENTS
 
-1. Read the docs the spec cites and the existing modules it builds on; reuse their types instead of redefining them.
-2. Write only the test file named in the spec, importing from its sibling module.
-3. Besides the listed cases, add when relevant: readonly checks, a JSON round-trip, determinism, and no mutation of inputs (deep-freeze them).
-4. Do not create or edit production code.
-5. Run the red signal and report the failure and why it is the expected one. Then stop.
+1. Read the spec, relevant acceptance criteria, and existing tests and entry points on this branch. Respect the issue scope and reuse existing fixtures and public interfaces. Pick one coherent behavior for this cycle. If the selection is material and ambiguous, ask which behavior to test.
+2. Add the smallest test that observes the behavior through the appropriate entry point. Follow existing test placement for the package, including integration and component tests. Apply domain invariants when the behavior belongs to the domain. Edit test code only.
+3. Run the package typecheck and matching test project per `AGENTS.md`. Confirm the intended assertion fails, or use the package typecheck as the red signal for a type-only case. A syntax error, invalid import, or unavailable test dependency is a blocker.
+4. If existing coverage or the proposed test passes, report the evidence and stop. If red is verified, report the test path, command, and expected failure, then stop for review before green.
