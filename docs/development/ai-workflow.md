@@ -24,6 +24,10 @@ Review the test and the report of the expected failure. When you approve that te
 
 If you resume in a new session, state that the test was approved and include its path, behavior, and expected failure. Use ChatGPT when an issue needs a rule clarified, an architectural choice, or an independent review. Capture the resulting decision in the issue or its referenced documentation.
 
+## Plan a complex issue
+
+Run `/issue-plan <issue path, number, or URL>` when the issue spans several behaviors or packages. The command inspects the current checkout in Plan mode and returns remaining TDD cycles. Select a behavior and switch to Build mode before running RED.
+
 ## Choose a model
 
 OpenCode defaults to Sonnet 5.5 `medium` in this repository. Use it for well-defined contract, component, and API work. Keep the same model across RED and GREEN when it is making progress.
