@@ -11,8 +11,9 @@ import { HttpAdapterHost, NestFactory } from "@nestjs/core";
 import type { ContractIssue } from "@stats/contracts";
 import { AppModule } from "./app";
 import { loadConfig } from "./config/config";
-import { PreparedGames } from "./game-packages/game-packages";
 import { loadPreparedGames } from "./game-packages/prepared-games-file";
+import { PLAY_STORE } from "./persistence/persistence";
+import type { PlayStore } from "./persistence/play-store";
 import type { ApiConfig } from "./config/config";
 
 /** Result of starting the API: a listening app, or the configuration issues that prevented it. */
@@ -77,8 +78,12 @@ export const bootstrap = async (
     },
     { logger: [...NEST_LOG_LEVELS[logLevel]] },
   );
-  if (preparedGames.value.length > 0) {
-    app.get(PreparedGames).prepare(preparedGames.value);
+  if (env["DATABASE_URL"] !== undefined) {
+    const store = app.get<PlayStore>(PLAY_STORE);
+    await store.migrate();
+    for (const game of preparedGames.value) {
+      await store.prepareGame(game);
+    }
   }
   await app.listen(port, host);
   return { ok: true, app, url: `http://${host}:${port}` };

@@ -43,6 +43,15 @@ type ApiConflictBody = {
   };
 };
 
+/** Body of a stale game revision conflict: the error with the current game revision. */
+type ApiStaleGameRevisionBody = {
+  readonly error: {
+    readonly code: "stale_game_revision";
+    readonly message: string;
+    readonly current: { readonly gameRevision: number };
+  };
+};
+
 type FailedContractResult = Extract<ContractResult<unknown>, { readonly ok: false }>;
 
 class InvalidPayloadException extends BadRequestException {
@@ -55,6 +64,27 @@ class InvalidPayloadException extends BadRequestException {
 export class StaleRevisionException extends ConflictException {
   constructor(readonly current: PlayRevision) {
     super("The play has a newer revision than the expected one.");
+  }
+}
+
+/** Answered with 409 and the current game revision; nothing was written. */
+export class StaleGameRevisionException extends ConflictException {
+  constructor(readonly currentGameRevision: number) {
+    super("The game has a newer revision than the expected one.");
+  }
+}
+
+/** Answered with 400; the write needs an `Idempotency-Key` so that it can be retried safely. */
+export class IdempotencyKeyRequiredException extends BadRequestException {
+  constructor() {
+    super("The Idempotency-Key header is required.");
+  }
+}
+
+/** Answered with 400; a create states the game revision the client last saw. */
+export class ExpectedGameRevisionRequiredException extends BadRequestException {
+  constructor() {
+    super("The X-Expected-Game-Revision header is required.");
   }
 }
 
@@ -92,7 +122,7 @@ const codeOf = (status: number): string => {
 
 type ErrorResponse = {
   readonly status: number;
-  readonly body: ApiErrorBody | ApiConflictBody;
+  readonly body: ApiErrorBody | ApiConflictBody | ApiStaleGameRevisionBody;
 };
 
 const toErrorResponse = (exception: unknown): ErrorResponse => {
@@ -102,6 +132,30 @@ const toErrorResponse = (exception: unknown): ErrorResponse => {
       body: {
         error: { code: "stale_revision", message: exception.message, current: exception.current },
       },
+    };
+  }
+  if (exception instanceof StaleGameRevisionException) {
+    return {
+      status: HttpStatus.CONFLICT,
+      body: {
+        error: {
+          code: "stale_game_revision",
+          message: exception.message,
+          current: { gameRevision: exception.currentGameRevision },
+        },
+      },
+    };
+  }
+  if (exception instanceof IdempotencyKeyRequiredException) {
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      body: { error: { code: "idempotency_key_required", message: exception.message } },
+    };
+  }
+  if (exception instanceof ExpectedGameRevisionRequiredException) {
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      body: { error: { code: "expected_game_revision_required", message: exception.message } },
     };
   }
   if (exception instanceof InvalidPayloadException) {

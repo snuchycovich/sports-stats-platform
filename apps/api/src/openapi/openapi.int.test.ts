@@ -1,7 +1,3 @@
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import type { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing";
 import { Validator } from "@seriousme/openapi-schema-validator";
 import { parsePlayCorrection, parsePlayRevision } from "@stats/contracts";
 import type { GamePackage } from "@stats/contracts";
@@ -13,11 +9,9 @@ import {
   referenceGameSetup,
 } from "@stats/test-fixtures";
 import { Ajv2020 } from "ajv/dist/2020";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AppModule } from "../app";
-
-/** Games the in-memory repository starts with, as a device would download them. */
-const PREPARED_GAMES = "PREPARED_GAMES";
+import { describe, expect, it } from "vitest";
+import { serveWithPreparedGame } from "../persistence/test-api";
+import { describeWithDatabase } from "../persistence/test-database";
 
 const preparedGame: GamePackage = { setup: referenceGameSetup, gameRevision: 1 };
 const { gameId } = referenceGameSetup;
@@ -133,31 +127,8 @@ const responseSchema = (document: OpenApiDocument, method: string, path: string,
     "schema",
   );
 
-/** Starts `AppModule` with the prepared game for each test and returns its base URL. */
-const serveWithPreparedGame = (): (() => string) => {
-  let app: INestApplication | undefined;
-  let baseUrl = "";
-
-  beforeEach(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PREPARED_GAMES)
-      .useValue([preparedGame])
-      .compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    await app.listen(0, "127.0.0.1");
-    const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${port}`;
-  });
-
-  afterEach(async () => {
-    await app?.close();
-  });
-
-  return () => baseUrl;
-};
-
-describe("GET /openapi.json", () => {
-  const baseUrl = serveWithPreparedGame();
+describeWithDatabase("GET /openapi.json", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
 
   const fetchDocument = async (): Promise<OpenApiDocument> => {
     const response = await fetch(`${baseUrl()}/openapi.json`);
@@ -167,12 +138,28 @@ describe("GET /openapi.json", () => {
     return (await response.json()) as OpenApiDocument;
   };
 
-  const send = (method: string, path: string, body: unknown, headers = {}) =>
-    fetch(`${baseUrl()}${path}`, {
+  let keyCount = 0;
+
+  /** The game revision a client has last seen; a game that is not prepared has none to read. */
+  const gameRevisionFor = async (path: string): Promise<string> => {
+    const [, gamePath] = /^(\/games\/[^/]+)\//.exec(path) ?? [];
+    const response = await fetch(`${baseUrl()}${gamePath}/package`);
+    return response.ok ? String(((await response.json()) as GamePackage).gameRevision) : "0";
+  };
+
+  const send = async (method: string, path: string, body: unknown, headers = {}) => {
+    keyCount += 1;
+    return fetch(`${baseUrl()}${path}`, {
       method,
-      headers: { "content-type": JSON_MEDIA_TYPE, ...headers },
+      headers: {
+        "content-type": JSON_MEDIA_TYPE,
+        "idempotency-key": `key-${keyCount}`,
+        "x-expected-game-revision": await gameRevisionFor(path),
+        ...headers,
+      },
       body: JSON.stringify(body),
     });
+  };
 
   it("serves the document as JSON", async () => {
     const response = await fetch(`${baseUrl()}/openapi.json`);
@@ -383,8 +370,8 @@ describe("GET /openapi.json", () => {
   });
 });
 
-describe("GET /docs", () => {
-  const baseUrl = serveWithPreparedGame();
+describeWithDatabase("GET /docs", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
 
   it("serves an API reference page that loads the OpenAPI document", async () => {
     const response = await fetch(`${baseUrl()}/docs`);

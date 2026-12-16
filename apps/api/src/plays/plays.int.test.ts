@@ -24,9 +24,10 @@ import {
 } from "@stats/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../app";
-
-/** Games the in-memory repository starts with, as a device would download them. */
-const PREPARED_GAMES = "PREPARED_GAMES";
+import { createDrizzlePlayStore } from "../persistence/drizzle-play-store";
+import type { OpenedPlayStore } from "../persistence/play-store";
+import { serveWithPreparedGame } from "../persistence/test-api";
+import { describeWithDatabase, useTestDatabase } from "../persistence/test-database";
 
 const preparedGame: GamePackage = { setup: referenceGameSetup, gameRevision: 1 };
 const { gameId } = referenceGameSetup;
@@ -183,30 +184,9 @@ const invalidCorrections: readonly {
   },
 ];
 
-/** Starts `AppModule` with the prepared game for each test and returns its base URL. */
-const serveWithPreparedGame = (): (() => string) => {
-  let app: INestApplication | undefined;
-  let baseUrl = "";
+let keyCount = 0;
 
-  beforeEach(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PREPARED_GAMES)
-      .useValue([preparedGame])
-      .compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    await app.listen(0, "127.0.0.1");
-    const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${port}`;
-  });
-
-  afterEach(async () => {
-    await app?.close();
-  });
-
-  return () => baseUrl;
-};
-
-const createIn =
+const createWithoutKeyIn =
   (baseUrl: () => string) =>
   (body: unknown): Promise<Response> =>
     fetch(`${baseUrl()}${playsPath}`, {
@@ -215,8 +195,32 @@ const createIn =
       body: JSON.stringify(body),
     });
 
-describe("POST /games/:gameId/plays", () => {
-  const create = createIn(serveWithPreparedGame());
+/** The game revision a client has last seen, as a device reads it from the game package. */
+const currentGameRevision = async (baseUrl: () => string): Promise<string> => {
+  const response = await fetch(`${baseUrl()}/games/${gameId}/package`);
+  return String(((await response.json()) as GamePackage).gameRevision);
+};
+
+/** Creates with a new Idempotency-Key per call, as a client sending distinct commands. */
+const createIn =
+  (baseUrl: () => string) =>
+  async (body: unknown): Promise<Response> => {
+    keyCount += 1;
+    return fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": `key-${keyCount}`,
+        "x-expected-game-revision": await currentGameRevision(baseUrl),
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+describeWithDatabase("POST /games/:gameId/plays", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
+  const create = createIn(baseUrl);
+  const createWithoutKey = createWithoutKeyIn(baseUrl);
 
   it("creates a play and returns the provisional projection of the game", async () => {
     const response = await create(play1);
@@ -224,6 +228,52 @@ describe("POST /games/:gameId/plays", () => {
     expect(response.status).toBe(201);
     expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
     expect(await response.json()).toStrictEqual(projectionOf([play1]));
+  });
+
+  it("rejects a create without an Idempotency-Key with a structured 400 error", async () => {
+    const response = await createWithoutKey(play1);
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(await response.json()).toStrictEqual({
+      error: { code: "idempotency_key_required", message: expect.stringMatching(/.+/) },
+    });
+  });
+
+  it("rejects a create without an X-Expected-Game-Revision with a structured 400 error", async () => {
+    const response = await fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "key-without-revision" },
+      body: JSON.stringify(play1),
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(await response.json()).toStrictEqual({
+      error: { code: "expected_game_revision_required", message: expect.stringMatching(/.+/) },
+    });
+  });
+
+  it("answers 409 stale_game_revision with the current game revision for a stale create", async () => {
+    const response = await fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "key-stale-revision",
+        "x-expected-game-revision": String(preparedGame.gameRevision - 1),
+      },
+      body: JSON.stringify(play1),
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(await response.json()).toStrictEqual({
+      error: {
+        code: "stale_game_revision",
+        message: expect.stringMatching(/.+/),
+        current: { gameRevision: preparedGame.gameRevision },
+      },
+    });
   });
 
   it("includes both plays in the projection after a second create", async () => {
@@ -300,8 +350,123 @@ describe("POST /games/:gameId/plays", () => {
   });
 });
 
-describe("PUT /games/:gameId/plays/:playId", () => {
-  const baseUrl = serveWithPreparedGame();
+describeWithDatabase("POST /games/:gameId/plays retried after a lost response", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
+
+  /** A retry resends the revision of the first attempt, as a client replaying its outbox does. */
+  const revisionOfKey = new Map<string, string>();
+
+  const createWithKey = async (key: string, body: unknown): Promise<Response> => {
+    const expectedGameRevision = revisionOfKey.get(key) ?? (await currentGameRevision(baseUrl));
+    revisionOfKey.set(key, expectedGameRevision);
+    return fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": key,
+        "x-expected-game-revision": expectedGameRevision,
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+  const packageRevision = async (): Promise<number> => {
+    const response = await fetch(`${baseUrl()}/games/${gameId}/package`);
+    return ((await response.json()) as GamePackage).gameRevision;
+  };
+
+  it("is deterministic across repeated retries", async () => {
+    await createWithKey("key-play-1", play1);
+
+    const retries = await Promise.all(
+      [1, 2].map(async () => (await createWithKey("key-play-1", play1)).json()),
+    );
+
+    expect(retries[0]).toStrictEqual(retries[1]);
+    expect(retries[0]).toStrictEqual(projectionOf([play1]));
+  });
+
+  it("adds no play: the next create shows each play once", async () => {
+    await createWithKey("key-play-1", play1);
+    await createWithKey("key-play-1", play1);
+
+    const response = await createWithKey("key-play-2", play2);
+    const { plays } = (await response.json()) as EngineOutput;
+
+    expect(plays.map((play) => play.playId)).toStrictEqual([play1.playId, play2.playId]);
+    expect(plays).toHaveLength(2);
+    expect(plays).toStrictEqual(projectionOf([play1, play2]).plays);
+  });
+
+  it("does not advance the game revision again", async () => {
+    await createWithKey("key-play-1", play1);
+    const revisionAfterFirst = await packageRevision();
+
+    await createWithKey("key-play-1", play1);
+
+    expect(revisionAfterFirst).toBe(preparedGame.gameRevision + 1);
+    expect(await packageRevision()).toBe(revisionAfterFirst);
+  });
+
+  it("leaves the frozen request body unchanged", async () => {
+    const body = structuredClone(play1);
+    const copy = structuredClone(play1);
+    const freeze = (value: unknown): void => {
+      if (typeof value === "object" && value !== null) {
+        Object.values(value).forEach(freeze);
+        Object.freeze(value);
+      }
+    };
+    freeze(body);
+
+    await createWithKey("key-play-1", body);
+    await createWithKey("key-play-1", body);
+
+    expect(body).toStrictEqual(copy);
+  });
+});
+
+describeWithDatabase("POST /games/:gameId/plays retried after a later write", (databaseUrl) => {
+  const committedRevision = 8;
+  const baseUrl = serveWithPreparedGame(databaseUrl, {
+    setup: referenceGameSetup,
+    gameRevision: committedRevision - 1,
+  });
+
+  const post = (key: string, expectedGameRevision: number, play: PlayRevision) =>
+    fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": key,
+        "x-expected-game-revision": String(expectedGameRevision),
+      },
+      body: JSON.stringify(play),
+    });
+
+  it("acknowledges the committed revision, returns the current projection, and writes nothing", async () => {
+    const first = await post("key-play-1", committedRevision - 1, play1);
+    const later = await post("key-play-2", committedRevision, play2);
+
+    const retry = await post("key-play-1", committedRevision - 1, play1);
+
+    expect(first.status).toBe(201);
+    expect(first.headers.get("x-game-revision")).toBe(String(committedRevision));
+    expect(later.headers.get("x-game-revision")).toBe(String(committedRevision + 1));
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(retry.headers.get("x-game-revision")).toBe(String(committedRevision));
+    expect(retry.headers.get("x-projection-game-revision")).toBe(String(committedRevision + 1));
+    expect(await retry.json()).toStrictEqual(projectionOf([play1, play2]));
+    const packageResponse = await fetch(`${baseUrl()}/games/${gameId}/package`);
+    expect(((await packageResponse.json()) as GamePackage).gameRevision).toBe(
+      committedRevision + 1,
+    );
+  });
+});
+
+describeWithDatabase("PUT /games/:gameId/plays/:playId", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
   const create = createIn(baseUrl);
 
   const correct = (
@@ -309,12 +474,18 @@ describe("PUT /games/:gameId/plays/:playId", () => {
     expectedRevision: number,
     play: unknown,
     reason = "Wrong yardage",
-  ): Promise<Response> =>
-    fetch(`${baseUrl()}${playsPath}/${playId}`, {
+  ): Promise<Response> => {
+    keyCount += 1;
+    return fetch(`${baseUrl()}${playsPath}/${playId}`, {
       method: "PUT",
-      headers: { "content-type": "application/json", "if-match": `"${expectedRevision}"` },
+      headers: {
+        "content-type": "application/json",
+        "if-match": `"${expectedRevision}"`,
+        "idempotency-key": `key-${keyCount}`,
+      },
       body: JSON.stringify({ play, reason }),
     });
+  };
 
   const createAll = async (plays: readonly PlayRevision[]): Promise<void> => {
     for (const play of plays) {
@@ -327,6 +498,20 @@ describe("PUT /games/:gameId/plays/:playId", () => {
 
   beforeEach(async () => {
     await createAll(referenceGameBeforeCorrection);
+  });
+
+  it("rejects a correction without an Idempotency-Key with a structured 400 error", async () => {
+    const response = await fetch(`${baseUrl()}${playsPath}/ref-play-6`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": '"1"' },
+      body: JSON.stringify({ play: play6Revision2, reason: "Wrong yardage" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(await response.json()).toStrictEqual({
+      error: { code: "idempotency_key_required", message: expect.stringMatching(/.+/) },
+    });
   });
 
   it("replaces the current revision and returns the corrected projection", async () => {
@@ -403,12 +588,18 @@ describe("PUT /games/:gameId/plays/:playId", () => {
     });
   });
 
-  const correctWithBody = (body: unknown): Promise<Response> =>
-    fetch(`${baseUrl()}${playsPath}/ref-play-6`, {
+  const correctWithBody = (body: unknown): Promise<Response> => {
+    keyCount += 1;
+    return fetch(`${baseUrl()}${playsPath}/ref-play-6`, {
       method: "PUT",
-      headers: { "content-type": "application/json", "if-match": '"1"' },
+      headers: {
+        "content-type": "application/json",
+        "if-match": '"1"',
+        "idempotency-key": `key-${keyCount}`,
+      },
       body: JSON.stringify(body),
     });
+  };
 
   describe.each([
     { name: "a missing reason", body: { play: play6Revision2 }, code: "invalid_type" },
@@ -440,5 +631,78 @@ describe("PUT /games/:gameId/plays/:playId", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toStrictEqual(projectionOf(referenceGameAfterCorrection));
     });
+  });
+});
+
+/** The PlayStore the API reads games and writes plays through. */
+const PLAY_STORE = "PLAY_STORE";
+
+describeWithDatabase("POST /games/:gameId/plays on PostgreSQL", (databaseUrl) => {
+  const admin = useTestDatabase(databaseUrl);
+  let testCount = 0;
+  let schema = "";
+  let stores: OpenedPlayStore[] = [];
+  let apps: INestApplication[] = [];
+
+  beforeEach(async () => {
+    testCount += 1;
+    schema = `${admin.schema}_${testCount}`;
+    await admin.pool().query(`CREATE SCHEMA "${schema}"`);
+    const { store } = openStore();
+    await store.migrate();
+    await store.prepareGame(preparedGame);
+  });
+
+  afterEach(async () => {
+    await Promise.all(apps.map((app) => app.close()));
+    await Promise.all(stores.map((opened) => opened.close()));
+    apps = [];
+    stores = [];
+    await admin.pool().query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  });
+
+  const openStore = (): OpenedPlayStore => {
+    const opened = createDrizzlePlayStore({ url: databaseUrl, schema });
+    stores.push(opened);
+    return opened;
+  };
+
+  /** Starts an API instance over a new connection to the test schema; returns its base URL. */
+  const startApi = async (): Promise<string> => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PLAY_STORE)
+      .useValue(openStore().store)
+      .compile();
+    const app = moduleRef.createNestApplication({ logger: false });
+    apps.push(app);
+    await app.listen(0, "127.0.0.1");
+    const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
+    return `http://127.0.0.1:${port}`;
+  };
+
+  const post = (baseUrl: string, key: string, expectedGameRevision: number, play: PlayRevision) =>
+    fetch(`${baseUrl}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": key,
+        "x-expected-game-revision": String(expectedGameRevision),
+      },
+      body: JSON.stringify(play),
+    });
+
+  it("keeps a created play and the game revision when the API restarts", async () => {
+    const first = await startApi();
+    const created = await post(first, "key-play-1", 1, play1);
+    await apps[0]?.close();
+
+    const second = await startApi();
+    const packageResponse = await fetch(`${second}/games/${gameId}/package`);
+    const response = await post(second, "key-play-2", 2, play2);
+
+    expect(created.status).toBe(201);
+    expect(((await packageResponse.json()) as GamePackage).gameRevision).toBe(2);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toStrictEqual(projectionOf([play1, play2]));
   });
 });
