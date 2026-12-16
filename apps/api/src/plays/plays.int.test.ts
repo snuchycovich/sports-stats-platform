@@ -25,7 +25,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../app";
 import { createDrizzlePlayStore } from "../persistence/drizzle-play-store";
-import type { OpenedPlayStore } from "../persistence/play-store";
+import type { OpenedPlayStore, PlayStore } from "../persistence/play-store";
 import { serveWithPreparedGame } from "../persistence/test-api";
 import { describeWithDatabase, useTestDatabase } from "../persistence/test-database";
 
@@ -216,6 +216,20 @@ const createIn =
       body: JSON.stringify(body),
     });
   };
+
+/** One create with explicit headers, as a client resending a stored command would send it. */
+const postPlayIn =
+  (baseUrl: () => string) =>
+  (key: string, expectedGameRevision: number, play: PlayRevision): Promise<Response> =>
+    fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": key,
+        "x-expected-game-revision": String(expectedGameRevision),
+      },
+      body: JSON.stringify(play),
+    });
 
 describeWithDatabase("POST /games/:gameId/plays", (databaseUrl) => {
   const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
@@ -432,17 +446,7 @@ describeWithDatabase("POST /games/:gameId/plays retried after a later write", (d
     setup: referenceGameSetup,
     gameRevision: committedRevision - 1,
   });
-
-  const post = (key: string, expectedGameRevision: number, play: PlayRevision) =>
-    fetch(`${baseUrl()}${playsPath}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "idempotency-key": key,
-        "x-expected-game-revision": String(expectedGameRevision),
-      },
-      body: JSON.stringify(play),
-    });
+  const post = postPlayIn(baseUrl);
 
   it("acknowledges the committed revision, returns the current projection, and writes nothing", async () => {
     const first = await post("key-play-1", committedRevision - 1, play1);
@@ -507,6 +511,46 @@ describeWithDatabase("POST /games/:gameId/plays reusing an Idempotency-Key", (da
         preparedGame.gameRevision + 1,
       );
     });
+  });
+});
+
+describeWithDatabase("POST /games/:gameId/plays when the response is lost", (databaseUrl) => {
+  let realStore: PlayStore | undefined;
+
+  /** The real store, except that the first append fails after it has committed. */
+  const loseFirstAppendResponse = (store: PlayStore): PlayStore => {
+    let lost = false;
+    realStore = store;
+    return {
+      ...store,
+      appendPlay: async (command) => {
+        const result = await store.appendPlay(command);
+        if (!lost) {
+          lost = true;
+          throw new Error("The response was lost after the commit");
+        }
+        return result;
+      },
+    };
+  };
+
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame, loseFirstAppendResponse);
+  const post = postPlayIn(baseUrl);
+
+  it("returns the committed result on retry, with one stored play and one game revision", async () => {
+    const lost = await post("key-play-1", preparedGame.gameRevision, play1);
+    const committedBeforeRetry = await realStore?.currentLog(gameId);
+
+    const retry = await post("key-play-1", preparedGame.gameRevision, play1);
+
+    expect(lost.status).toBe(500);
+    expect(committedBeforeRetry).toStrictEqual([play1]);
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("x-game-revision")).toBe(String(preparedGame.gameRevision + 1));
+    expect(await retry.json()).toStrictEqual(projectionOf([play1]));
+    expect(await realStore?.currentLog(gameId)).toStrictEqual([play1]);
+    expect(await realStore?.history(gameId)).toStrictEqual([play1]);
+    expect(await currentGameRevision(baseUrl)).toBe(String(preparedGame.gameRevision + 1));
   });
 });
 
