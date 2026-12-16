@@ -21,6 +21,8 @@ pnpm TypeScript monorepo:
 
 - Deliver the smallest change that satisfies the issue.
 - Do not commit or push unless explicitly requested.
+- Start with the issue, the relevant documentation sections, and tests at the affected entry point. Search for symbols and inspect the scoped diff before reading larger files. Broaden the scope when resolving a dependency, failure, or ambiguity.
+- Keep cycle reports to changed paths, commands and results, and remaining blockers. Include the relevant assertion or error for failed checks.
 
 ## TDD
 
@@ -35,7 +37,17 @@ All code changes follow TDD. Documentation and configuration-only changes get no
 
 Use root pnpm scripts and run the smallest relevant set.
 
-- Each TDD step: `pnpm --filter <package> typecheck` and the matching test project (`pnpm test:unit` for packages, `pnpm test:api` for the API, `pnpm test:web` for web components in jsdom, `pnpm test:e2e` for the web app against its production build).
+For each TDD step, run `pnpm --filter <package> typecheck` for the affected package and select the suite by the test entry point.
+
+| Test location or behavior                               | Root command     |
+| ------------------------------------------------------- | ---------------- |
+| Package unit tests and API unit tests                   | `pnpm test:unit` |
+| API integration tests (`apps/api/src/**/*.int.test.ts`) | `pnpm test:api`  |
+| Web logic and component tests in jsdom                  | `pnpm test:web`  |
+| Browser flows against the production web build          | `pnpm test:e2e`  |
+
+For a focused RED or GREEN run, append the test file path to its Vitest suite, for example `pnpm test:api apps/api/src/health/health.int.test.ts`. If changes affect several entry points, run their corresponding suites before handover.
+
 - Before handing over an issue: also `pnpm lint`, `pnpm format:check`, `pnpm check:boundaries`, and `pnpm knip`.
 - Applications bundle the workspace packages together with those packages' own dependencies (Vite for `apps/web`, tsdown for `apps/api`); only an app's declared dependencies stay external. `packages/*` export their TypeScript source and are never built on their own, so keep `moduleResolution: "Bundler"` and extensionless imports.
 - Any change to a build must pass the API smoke test (build, start `dist/main.js`, `GET /health` returns 200), locally and in the CI `build` job.

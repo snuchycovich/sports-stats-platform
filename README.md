@@ -144,6 +144,7 @@ Both apps depend on `@stats/domain` and `@stats/contracts`. `@stats/contracts` d
 
 - [Project and scope](docs/project.md): product problem, users, delivery stages, and risks
 - [Getting started](docs/getting-started.md): the first development slice
+- [AI-assisted development](docs/development/ai-workflow.md): TDD workflow and usage pilot
 - [Technical architecture](docs/technical/architecture.md), [domain model](docs/technical/domain-model.md), and [synchronization](docs/technical/synchronization.md)
 - [Use cases](docs/use-cases.md), [personas](docs/personas.md), and [market](docs/market.md)
 - [Field capture](docs/field-capture.md) and [Mexican stat sheet](docs/mexican-stat-sheet.md)
