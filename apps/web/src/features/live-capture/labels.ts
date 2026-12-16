@@ -19,6 +19,10 @@ type Labels = {
   readonly technicalDetails: string;
   readonly gameNotFound: string;
   readonly gameUnavailable: string;
+  readonly gamePackage: string;
+  readonly gameRevision: string;
+  readonly ruleset: string;
+  readonly statisticalPolicy: string;
 };
 
 /** Live Capture labels in English. */
@@ -40,6 +44,10 @@ export const labels: Labels = {
   technicalDetails: "Technical details",
   gameNotFound: "Game not found",
   gameUnavailable: "The game could not be loaded. Check the connection and try again.",
+  gamePackage: "Game package",
+  gameRevision: "Game revision",
+  ruleset: "Ruleset",
+  statisticalPolicy: "Statistical policy",
 };
 
 export const rushLabels = {

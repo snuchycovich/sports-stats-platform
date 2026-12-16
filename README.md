@@ -49,6 +49,8 @@ PREPARED_GAMES_FILE=prepared-games.example.json pnpm --filter @stats/api start
 
 The path is relative to `apps/api`. Every package is checked with the shared contract, and the API does not start if the file cannot be read or holds an invalid package. Browse the API reference at `http://localhost:3000/docs`, which reads `http://localhost:3000/openapi.json`.
 
+The web app downloads a game's package from the API the first time the game is opened, then reopens it from the device, offline included. It calls the API under the same-origin `/api` prefix; the Vite development and preview servers forward `/api` to `http://localhost:3000`, so start the API as above before opening `/games/ref-game/capture`. A deployment serves the API under `/api`, or sets `VITE_API_BASE_URL` to its URL when building the web app.
+
 ## Commands
 
 Run these from the repository root.

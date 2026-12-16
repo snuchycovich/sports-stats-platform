@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { REFERENCE_GAME_ID, serveGamePackages } from "./game-packages";
 
-// The reference game served by the seed game package source (ISSUE-027 replaces it).
-const REFERENCE_GAME_ID = "ref-game";
+// Game packages come from the API over HTTP; tests answer those requests as the API would.
+test.beforeEach(async ({ context }) => {
+  await serveGamePackages(context);
+});
 
 const captureRoute = (gameId: string): string => `/games/${gameId}/capture`;
 
@@ -43,6 +46,19 @@ const connection = (page: Page, state: "Online" | "Offline") =>
 
 test.describe("Offline capture", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("prepares the game from the API on first use", async ({ page }) => {
+    const packageRequest = page.waitForRequest(
+      (request) => new URL(request.url()).pathname.endsWith(`/games/${REFERENCE_GAME_ID}/package`),
+      { timeout: 5000 },
+    );
+
+    await page.goto(captureRoute(REFERENCE_GAME_ID));
+
+    await packageRequest;
+    await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Rush", exact: true })).toBeVisible();
+  });
 
   test("reloads a prepared game offline, keeps capturing, and shows the connection state", async ({
     page,
@@ -100,7 +116,12 @@ test.describe("Offline capture", () => {
 
     await expect(page).toHaveURL(captureRoute("unknown-game"));
     await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
-    await expect(page.getByText("Game not found", { exact: true })).toBeVisible();
+    // A game never prepared on this device cannot be downloaded offline.
+    await expect(
+      page.getByText("The game could not be loaded. Check the connection and try again.", {
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(connection(page, "Offline")).toBeVisible();
   });
 });

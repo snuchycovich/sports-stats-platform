@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { REFERENCE_GAME_ID, serveGamePackages } from "./game-packages";
 
-// The reference game served by the seed game package source (ISSUE-027 replaces it).
-const REFERENCE_GAME_ID = "ref-game";
 const HOME = "Reference Home";
 const AWAY = "Reference Away";
+
+// Game packages come from the API over HTTP; tests answer those requests as the API would.
+test.beforeEach(async ({ context }) => {
+  await serveGamePackages(context);
+});
 
 const captureRoute = (gameId: string): string => `/games/${gameId}/capture`;
 
