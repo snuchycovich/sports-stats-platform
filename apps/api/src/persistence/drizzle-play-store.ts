@@ -154,6 +154,8 @@ const correctPlay = (
 const prepareGame = (db: Database, gamePackage: GamePackage): Promise<void> =>
   db.transaction(async (tx) => {
     const { gameId, home, away } = gamePackage.setup;
+    // The old roster goes first: the game's teams may change, and a roster may only name them.
+    await tx.delete(rosterEntries).where(eq(rosterEntries.gameId, gameId));
     for (const team of [home, away]) {
       await tx
         .insert(teams)
@@ -165,7 +167,6 @@ const prepareGame = (db: Database, gamePackage: GamePackage): Promise<void> =>
       .insert(games)
       .values({ gameId, revision: gamePackage.gameRevision, ...setup })
       .onConflictDoUpdate({ target: games.gameId, set: setup });
-    await tx.delete(rosterEntries).where(eq(rosterEntries.gameId, gameId));
     const roster = rosterRowsOf(gamePackage);
     if (roster.length > 0) {
       await tx.insert(rosterEntries).values(roster);

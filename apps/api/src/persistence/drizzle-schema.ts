@@ -5,6 +5,15 @@ import { check, integer, jsonb, pgTable, primaryKey, text, unique } from "drizzl
  * A game and its revision. The prepared setup is relational: teams by ID, the starting context,
  * and the version references. Setup columns are null for a game created without a package, and
  * are either all set or all null. See docs/technical/architecture.md, "Data and computation".
+ *
+ * Foreign keys: `home_team_id` and `away_team_id` reference `teams`, and `roster_entries`
+ * references `games` and `teams`. They are created by the custom migration
+ * `0002_integrity_rules.sql` and are not declared here, because drizzle-kit would generate them
+ * qualified with "public" (ADR-004). Do not declare them without checking that.
+ *
+ * A roster entry must name the home or away team of its game. A foreign key cannot say that,
+ * so the same migration adds triggers on `roster_entries` and on the teams of `games`. Replace
+ * a game's roster before changing its teams.
  */
 export const games = pgTable(
   "games",

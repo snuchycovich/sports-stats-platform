@@ -12,7 +12,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDrizzlePlayStore } from "./drizzle-play-store";
 import type { OpenedPlayStore, PlayStore } from "./play-store";
 import { describePlayStoreContract } from "./play-store.contract";
@@ -222,6 +222,206 @@ describeWithDatabase("Drizzle play store, prepared games", (databaseUrl) => {
     );
   });
 
+  describe("foreign keys", () => {
+    const FOREIGN_KEY_VIOLATION = "23503";
+
+    const insertGame = (homeTeamId: string, awayTeamId: string) =>
+      database.query(
+        `INSERT INTO "${database.schema()}"."games"
+           (game_id, revision, home_team_id, away_team_id, starting_possession,
+            starting_ball_side, starting_ball_yard_line, ruleset_version,
+            statistical_policy_version)
+         VALUES ('ghost-game', 1, $1, $2, 'home', 'own', 25,
+                 'prototype-tackle/0.1.0', 'prototype-rush-pass/0.1.0')`,
+        [homeTeamId, awayTeamId],
+      );
+
+    const insertRosterEntry = (rosterGameId: string, teamId: string) =>
+      database.query(
+        `INSERT INTO "${database.schema()}"."roster_entries"
+           (game_id, team_id, player_id, position, jersey_number)
+         VALUES ($1, $2, 'ghost-player', 0, 99)`,
+        [rosterGameId, teamId],
+      );
+
+    it("link games to their teams, and rosters to their game and team, inside the schema", async () => {
+      const keys = await database.query(
+        `SELECT k.conname, c.relname AS child, p.relname AS parent, pn.nspname AS parent_schema
+           FROM pg_constraint k
+           JOIN pg_class c ON c.oid = k.conrelid
+           JOIN pg_namespace cn ON cn.oid = c.relnamespace
+           JOIN pg_class p ON p.oid = k.confrelid
+           JOIN pg_namespace pn ON pn.oid = p.relnamespace
+          WHERE k.contype = 'f' AND cn.nspname = $1
+          ORDER BY k.conname`,
+        [database.schema()],
+      );
+
+      const parentSchema = database.schema();
+      expect(keys).toStrictEqual([
+        {
+          conname: "games_away_team_id_teams_team_id_fk",
+          child: "games",
+          parent: "teams",
+          parent_schema: parentSchema,
+        },
+        {
+          conname: "games_home_team_id_teams_team_id_fk",
+          child: "games",
+          parent: "teams",
+          parent_schema: parentSchema,
+        },
+        {
+          conname: "roster_entries_game_id_games_game_id_fk",
+          child: "roster_entries",
+          parent: "games",
+          parent_schema: parentSchema,
+        },
+        {
+          conname: "roster_entries_team_id_teams_team_id_fk",
+          child: "roster_entries",
+          parent: "teams",
+          parent_schema: parentSchema,
+        },
+      ]);
+    });
+
+    it("reject a game whose home or away team does not exist", async () => {
+      await store.prepareGame(preparedGame);
+
+      await expect(insertGame("ghost-home", "ref-away")).rejects.toMatchObject({
+        code: FOREIGN_KEY_VIOLATION,
+      });
+      await expect(insertGame("ref-home", "ghost-away")).rejects.toMatchObject({
+        code: FOREIGN_KEY_VIOLATION,
+      });
+    });
+
+    it("reject a roster entry for a game that does not exist", async () => {
+      await store.prepareGame(preparedGame);
+
+      await expect(insertRosterEntry("ghost-game", "ref-home")).rejects.toMatchObject({
+        code: FOREIGN_KEY_VIOLATION,
+      });
+    });
+
+    it("reject a roster entry for a team that does not exist", async () => {
+      await store.prepareGame(preparedGame);
+
+      await expect(insertRosterEntry(gameId, "ghost-team")).rejects.toMatchObject({
+        code: FOREIGN_KEY_VIOLATION,
+      });
+    });
+
+    describe("roster teams", () => {
+      const insertTeam = (teamId: string) =>
+        database.query(
+          `INSERT INTO "${database.schema()}"."teams" (team_id, name) VALUES ($1, 'Other Team')`,
+          [teamId],
+        );
+
+      it("reject a roster entry for a team that is not playing in the game", async () => {
+        await store.prepareGame(preparedGame);
+        await insertTeam("other-team");
+
+        await expect(insertRosterEntry(gameId, "other-team")).rejects.toMatchObject({
+          code: FOREIGN_KEY_VIOLATION,
+          message: expect.stringMatching(/home or away team/),
+        });
+      });
+
+      it("reject a roster entry for a game that was created without a setup", async () => {
+        await store.prepareGame(preparedGame);
+        await store.createGame("bare-game");
+
+        await expect(insertRosterEntry("bare-game", "ref-home")).rejects.toMatchObject({
+          code: FOREIGN_KEY_VIOLATION,
+        });
+      });
+
+      it("reject moving a roster entry to a team that is not playing in the game", async () => {
+        await store.prepareGame(preparedGame);
+        await insertTeam("other-team");
+
+        await expect(
+          database.query(
+            `UPDATE "${database.schema()}"."roster_entries" SET team_id = 'other-team'
+              WHERE game_id = $1 AND player_id = 'home-7'`,
+            [gameId],
+          ),
+        ).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION });
+      });
+
+      it("reject changing a game's teams while its roster names a team that would leave", async () => {
+        await store.prepareGame(preparedGame);
+        await insertTeam("other-team");
+
+        await expect(
+          database.query(
+            `UPDATE "${database.schema()}"."games" SET home_team_id = 'other-team' WHERE game_id = $1`,
+            [gameId],
+          ),
+        ).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION });
+        expect((await store.loadGamePackage(gameId))?.setup.home.id).toBe("ref-home");
+      });
+
+      it("let a game be prepared again with other teams and rosters", async () => {
+        await store.prepareGame(preparedGame);
+        const otherGame: GamePackage = {
+          gameRevision: 1,
+          setup: {
+            ...referenceGameSetup,
+            home: { id: "other-home", name: "Other Home" },
+            rosters: {
+              ...referenceGameSetup.rosters,
+              home: { teamId: "other-home", entries: [{ playerId: "other-9", jerseyNumber: 9 }] },
+            },
+          },
+        };
+
+        await store.prepareGame(otherGame);
+
+        expect(await store.loadGamePackage(gameId)).toStrictEqual(copyOf(otherGame));
+      });
+    });
+
+    it("accept a game and roster whose teams and game exist", async () => {
+      await store.prepareGame(preparedGame);
+
+      await insertGame("ref-home", "ref-away");
+      await insertRosterEntry("ghost-game", "ref-home");
+
+      expect((await store.loadGamePackage("ghost-game"))?.setup.rosters.home.entries).toHaveLength(
+        1,
+      );
+    });
+  });
+
+  it("keeps the current revision and replaces the roster when a game is prepared again", async () => {
+    await store.prepareGame(preparedGame);
+    const [play] = referenceGameAfterCorrection;
+    if (play === undefined) {
+      throw new Error("The fixture has no plays");
+    }
+    await store.appendPlay({
+      commandId: "append-ref-play-1",
+      gameId,
+      expectedGameRevision: 1,
+      play,
+    });
+    const home = { teamId: "ref-home", entries: [{ playerId: "home-9", jerseyNumber: 9 }] };
+
+    await store.prepareGame({
+      gameRevision: 1,
+      setup: { ...referenceGameSetup, rosters: { ...referenceGameSetup.rosters, home } },
+    });
+
+    const loaded = await store.loadGamePackage(gameId);
+    expect(loaded?.gameRevision).toBe(2);
+    expect(loaded?.setup.rosters.home).toStrictEqual(home);
+    expect(loaded?.setup.rosters.away).toStrictEqual(copyOf(referenceGameSetup.rosters.away));
+  });
+
   it("finds no package for a game that was never prepared", async () => {
     expect(await store.loadGamePackage("unknown-game")).toBeUndefined();
   });
@@ -244,17 +444,19 @@ describeWithDatabase("Drizzle play store, prepared games", (databaseUrl) => {
   });
 });
 
-/** A migrations folder holding only the first migration: the schema before this change. */
-const createInitialMigrationsFolder = async (): Promise<string> => {
+/** A migrations folder holding only the first `count` migrations: the schema at that point. */
+const createMigrationsFolder = async (count: number): Promise<string> => {
   const folder = await mkdtemp(join(tmpdir(), "stats-migrations-"));
   const journal = await readJournal(migrationsFolder);
-  const [initial] = journal.entries;
-  if (initial === undefined) {
-    throw new Error("The migrations folder has no migration");
+  const entries = journal.entries.slice(0, count);
+  if (entries.length !== count) {
+    throw new Error(`The migrations folder has fewer than ${count} migrations`);
   }
   await mkdir(join(folder, "meta"));
-  await writeFile(journalPath(folder), JSON.stringify({ ...journal, entries: [initial] }));
-  await copyFile(join(migrationsFolder, `${initial.tag}.sql`), join(folder, `${initial.tag}.sql`));
+  await writeFile(journalPath(folder), JSON.stringify({ ...journal, entries }));
+  for (const { tag } of entries) {
+    await copyFile(join(migrationsFolder, `${tag}.sql`), join(folder, `${tag}.sql`));
+  }
   return folder;
 };
 
@@ -283,7 +485,7 @@ describeWithDatabase("Drizzle play store migrations", (databaseUrl) => {
   let initialFolder = "";
 
   beforeAll(async () => {
-    initialFolder = await createInitialMigrationsFolder();
+    initialFolder = await createMigrationsFolder(1);
   });
 
   afterAll(async () => {
@@ -394,5 +596,78 @@ describeWithDatabase("Drizzle play store migrations", (databaseUrl) => {
 
     expect((await store.loadGamePackage("new-game"))?.setup.gameId).toBe("new-game");
     await expectPreservedData(store);
+  });
+});
+
+const INTEGRITY_MIGRATION = "0002_integrity_rules";
+
+describeWithDatabase("Drizzle play store integrity rules migration", (databaseUrl) => {
+  const database = useSchemaPerTest(databaseUrl);
+  let previousFolder = "";
+  let previousCount = 0;
+
+  beforeAll(async () => {
+    const { entries } = await readJournal(migrationsFolder);
+    previousCount = entries.findIndex(({ tag }) => tag === INTEGRITY_MIGRATION);
+    if (previousCount === -1) {
+      throw new Error(`The migration ${INTEGRITY_MIGRATION} does not exist`);
+    }
+    previousFolder = await createMigrationsFolder(previousCount);
+  });
+
+  afterAll(async () => {
+    await rm(previousFolder, { recursive: true, force: true });
+  });
+
+  /** A database just before the integrity rules migration, holding a roster entry for a team not playing in its game. */
+  beforeEach(async () => {
+    const pool = new Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${database.schema()}`,
+    });
+    try {
+      await migrate(drizzle({ client: pool }), {
+        migrationsFolder: previousFolder,
+        migrationsSchema: database.schema(),
+      });
+      await pool.query(
+        "INSERT INTO teams (team_id, name) VALUES ('team-a', 'A'), ('team-b', 'B'), ('team-c', 'C')",
+      );
+      await pool.query(
+        `INSERT INTO games (game_id, revision, home_team_id, away_team_id, starting_possession,
+                            starting_ball_side, starting_ball_yard_line, ruleset_version,
+                            statistical_policy_version)
+         VALUES ('game-1', 1, 'team-a', 'team-b', 'home', 'own', 25,
+                 'prototype-tackle/0.1.0', 'prototype-rush-pass/0.1.0')`,
+      );
+      await pool.query(
+        `INSERT INTO roster_entries (game_id, team_id, player_id, position, jersey_number)
+         VALUES ('game-1', 'team-c', 'player-1', 0, 1)`,
+      );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("refuses to apply, and changes nothing, while a roster names a team not playing in its game", async () => {
+    await expect(database.open().store.migrate()).rejects.toMatchObject({
+      cause: { code: "23503" },
+    });
+
+    const [migrations] = await database.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM "${database.schema()}"."__drizzle_migrations"`,
+    );
+    expect(migrations?.count).toBe(previousCount);
+    expect(
+      await database.query(`SELECT team_id FROM "${database.schema()}"."roster_entries"`),
+    ).toStrictEqual([{ team_id: "team-c" }]);
+  });
+
+  it("applies once every roster entry names a team playing in its game", async () => {
+    await database.query(
+      `UPDATE "${database.schema()}"."roster_entries" SET team_id = 'team-a' WHERE game_id = 'game-1'`,
+    );
+
+    await expect(database.open().store.migrate()).resolves.toBeUndefined();
   });
 });
