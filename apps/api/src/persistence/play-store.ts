@@ -69,11 +69,54 @@ export type PlayStore = {
   readonly loadGamePackage: (gameId: string) => Promise<GamePackage | undefined>;
   readonly appendPlay: (command: AppendPlayCommand) => Promise<AppendPlayResult>;
   readonly correctPlay: (command: CorrectPlayCommand) => Promise<CorrectPlayResult>;
+  /**
+   * The package and current plays of a game, read in one transaction so that the revision is
+   * the one the plays belong to; `undefined` when the game has no stored package.
+   */
+  readonly snapshot: (gameId: string) => Promise<GameSnapshot | undefined>;
+  /**
+   * The changes committed after `afterRevision`, ordered by game revision, read in one
+   * transaction with the package they belong to; `undefined` when the game has no stored
+   * package. A revision below the game's first supported one, or ahead of its current one, is
+   * expired. Legacy play revisions, written without a game revision, are never returned.
+   */
+  readonly changesAfter: (
+    gameId: string,
+    afterRevision: number,
+  ) => Promise<GameChanges | undefined>;
   /** Current revision of each play, ordered by `orderKey`. */
   readonly currentLog: (gameId: string) => Promise<readonly PlayRevision[]>;
   /** Every retained revision, ordered by `orderKey`, then revision. */
   readonly history: (gameId: string) => Promise<readonly PlayRevision[]>;
 };
+
+/** A game's package and its current plays, read from one consistent database state. */
+export type GameSnapshot = {
+  /** Its `gameRevision` is the revision of the state the plays belong to. */
+  readonly gamePackage: GamePackage;
+  /** Current revision of each play, ordered by `orderKey`. */
+  readonly plays: readonly PlayRevision[];
+};
+
+/** The effect of one command on a play, at the game revision the command committed at. */
+type GameChange = {
+  readonly gameRevision: number;
+  readonly play: PlayRevision;
+};
+
+/**
+ * The changes after a game revision, with the package of the state they were read from, or an
+ * expired result when the revision is outside what the game can serve: below its first
+ * supported revision, or ahead of its current one. Either way the client needs a snapshot.
+ */
+export type GameChanges =
+  | {
+      readonly kind: "changes";
+      readonly gamePackage: GamePackage;
+      /** Ordered by game revision. */
+      readonly changes: readonly GameChange[];
+    }
+  | { readonly kind: "expired"; readonly gamePackage: GamePackage };
 
 /** Test-only hooks for injecting failures inside a command's transaction. */
 export type PlayStoreHooks = {

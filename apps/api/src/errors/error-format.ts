@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Catch,
   ConflictException,
+  GoneException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -44,6 +45,16 @@ type ApiConflictBody = {
   };
 };
 
+/** Body of an expired cursor: where to fetch a snapshot, and the current game revision. */
+type ApiCursorExpiredBody = {
+  readonly error: {
+    readonly code: "cursor_expired";
+    readonly message: string;
+    readonly snapshot: string;
+    readonly current: { readonly gameRevision: number };
+  };
+};
+
 /** Body of a stale game revision conflict: the error with the current game revision. */
 type ApiStaleGameRevisionBody = {
   readonly error: {
@@ -79,6 +90,26 @@ export class StaleGameRevisionException extends ConflictException {
 export class IdempotencyKeyReusedException extends UnprocessableEntityException {
   constructor() {
     super("The Idempotency-Key was already used with different content.");
+  }
+}
+
+/** Answered with 400; the cursor is missing, malformed, or belongs to another game. */
+export class InvalidCursorException extends BadRequestException {
+  constructor() {
+    super("The after cursor must be a cursor of this game, as returned by the API.");
+  }
+}
+
+/**
+ * Answered with 410: the server cannot serve changes from this cursor. The client fetches a
+ * snapshot, then resumes from the cursor of that snapshot.
+ */
+export class CursorExpiredException extends GoneException {
+  constructor(
+    readonly snapshotPath: string,
+    readonly currentGameRevision: number,
+  ) {
+    super("The cursor is outside the changes this server can serve; fetch a fresh snapshot.");
   }
 }
 
@@ -130,7 +161,7 @@ const codeOf = (status: number): string => {
 
 type ErrorResponse = {
   readonly status: number;
-  readonly body: ApiErrorBody | ApiConflictBody | ApiStaleGameRevisionBody;
+  readonly body: ApiErrorBody | ApiConflictBody | ApiStaleGameRevisionBody | ApiCursorExpiredBody;
 };
 
 const toErrorResponse = (exception: unknown): ErrorResponse => {
@@ -140,6 +171,25 @@ const toErrorResponse = (exception: unknown): ErrorResponse => {
       body: {
         error: { code: "stale_revision", message: exception.message, current: exception.current },
       },
+    };
+  }
+  if (exception instanceof CursorExpiredException) {
+    return {
+      status: HttpStatus.GONE,
+      body: {
+        error: {
+          code: "cursor_expired",
+          message: exception.message,
+          snapshot: exception.snapshotPath,
+          current: { gameRevision: exception.currentGameRevision },
+        },
+      },
+    };
+  }
+  if (exception instanceof InvalidCursorException) {
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      body: { error: { code: "invalid_cursor", message: exception.message } },
     };
   }
   if (exception instanceof IdempotencyKeyReusedException) {

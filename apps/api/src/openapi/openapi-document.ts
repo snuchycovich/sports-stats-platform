@@ -42,6 +42,20 @@ const gameIdParameter = pathParameter("gameId", "The prepared game.");
 
 const error = (description: string) => json(description, ref("ApiError"));
 
+const unknownGame = error("`not_found`: no game with this ID is prepared.");
+
+/** The three versions a projection is calculated with; see docs/technical/domain-model.md. */
+const gameProjectionVersions: JsonSchema = {
+  type: "object",
+  properties: {
+    ruleset: { type: "string" },
+    statisticalPolicy: { type: "string" },
+    engine: { type: "string" },
+  },
+  required: ["ruleset", "statisticalPolicy", "engine"],
+  additionalProperties: false,
+};
+
 /** Error bodies of `ErrorFormatModule`; see docs/adr/ADR-003-runtime-schema-library.md, decision 3. */
 const errorSchemas: Readonly<Record<string, JsonSchema>> = {
   ContractIssue: {
@@ -65,6 +79,69 @@ const errorSchemas: Readonly<Record<string, JsonSchema>> = {
           details: { type: "array", items: ref("ContractIssue") },
         },
         required: ["code", "message"],
+        additionalProperties: false,
+      },
+    },
+    required: ["error"],
+    additionalProperties: false,
+  },
+  GameSnapshot: {
+    type: "object",
+    properties: {
+      gameId: { type: "string" },
+      gameRevision: { type: "integer" },
+      cursor: { type: "string" },
+      plays: { type: "array", items: ref("PlayRevision") },
+      projection: ref("GameProjection"),
+    },
+    required: ["gameId", "gameRevision", "cursor", "plays", "projection"],
+    additionalProperties: false,
+  },
+  GameChanges: {
+    type: "object",
+    properties: {
+      changes: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            cursor: { type: "string" },
+            gameRevision: { type: "integer" },
+            play: ref("PlayRevision"),
+          },
+          required: ["cursor", "gameRevision", "play"],
+          additionalProperties: false,
+        },
+      },
+      nextCursor: { type: "string" },
+      gameRevision: { type: "integer" },
+      projection: {
+        type: "object",
+        properties: { versions: gameProjectionVersions },
+        required: ["versions"],
+        additionalProperties: false,
+      },
+    },
+    required: ["changes", "nextCursor", "gameRevision", "projection"],
+    additionalProperties: false,
+  },
+  CursorExpiredError: {
+    type: "object",
+    properties: {
+      error: {
+        type: "object",
+        properties: {
+          code: { const: "cursor_expired" },
+          message: { type: "string" },
+          snapshot: { type: "string" },
+          current: {
+            type: "object",
+            properties: { gameRevision: { type: "integer" } },
+            required: ["gameRevision"],
+            additionalProperties: false,
+          },
+        },
+        required: ["code", "message", "snapshot", "current"],
         additionalProperties: false,
       },
     },
@@ -162,7 +239,53 @@ export const createOpenApiDocument = (): JsonSchema => ({
         parameters: [gameIdParameter],
         responses: {
           "200": json("The game is prepared; the body is its package.", ref("GamePackage")),
-          "404": error("`not_found`: no game with this ID is prepared."),
+          "404": unknownGame,
+        },
+      },
+    },
+    "/games/{gameId}/snapshot": {
+      get: {
+        operationId: "getGameSnapshot",
+        summary: "Read the authoritative state of a game",
+        description:
+          "Returns the current revision of every play, the game revision they belong to, the projection calculated from exactly those plays (its `versions` are the projection metadata), and a `cursor` to resume reading changes from. All of it is read from one database state. The cursor is opaque and scoped to this game: store it and send it back unchanged.",
+        parameters: [gameIdParameter],
+        responses: {
+          "200": json("The game is prepared; the body is its snapshot.", ref("GameSnapshot")),
+          "404": unknownGame,
+        },
+      },
+    },
+    "/games/{gameId}/changes": {
+      get: {
+        operationId: "getGameChanges",
+        summary: "Read the changes of a game after a cursor",
+        description:
+          "Returns one change per game revision after the cursor, in game revision order. A change is the play revision that a command wrote. Apply them to the state of the cursor to reach the state at `gameRevision`. `nextCursor` covers the last change returned, or is the given cursor when there is none: store it and send it back unchanged. `projection.versions` identifies the engine, ruleset, and statistical policy of the server; fetch a snapshot when they differ from the client's. The changes and the revision are read from one database state.",
+        parameters: [
+          gameIdParameter,
+          {
+            name: "after",
+            in: "query",
+            required: true,
+            description:
+              "An opaque cursor of this game, taken from a snapshot or from a changes response.",
+            schema: { type: "string", minLength: 1 },
+          },
+        ],
+        responses: {
+          "200": json(
+            "The changes after the cursor; empty when the client is up to date.",
+            ref("GameChanges"),
+          ),
+          "400": error(
+            "`invalid_cursor`: the cursor is missing, malformed, or belongs to another game.",
+          ),
+          "404": unknownGame,
+          "410": json(
+            "`cursor_expired`: the server cannot serve changes from this cursor, because it is below the first cursor the game supports or ahead of the server. Fetch the snapshot at `snapshot`, then resume from its cursor. `current.gameRevision` is the game's current revision.",
+            ref("CursorExpiredError"),
+          ),
         },
       },
     },
