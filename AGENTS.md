@@ -21,6 +21,8 @@ pnpm TypeScript monorepo:
 
 - Deliver the smallest change that satisfies the issue.
 - Do not commit or push unless explicitly requested.
+- Start with the issue, the relevant documentation sections, and tests at the affected entry point. Search for symbols and inspect the scoped diff before reading larger files. Broaden the scope when resolving a dependency, failure, or ambiguity.
+- Keep cycle reports to changed paths, commands and results, and remaining blockers. Include the relevant assertion or error for failed checks.
 
 ## TDD
 
