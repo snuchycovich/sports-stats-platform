@@ -8,6 +8,7 @@ import {
   Injectable,
   Logger,
   Module,
+  UnprocessableEntityException,
 } from "@nestjs/common";
 import type {
   ArgumentsHost,
@@ -74,6 +75,13 @@ export class StaleGameRevisionException extends ConflictException {
   }
 }
 
+/** Answered with 422; the key was already used for a request with other content. */
+export class IdempotencyKeyReusedException extends UnprocessableEntityException {
+  constructor() {
+    super("The Idempotency-Key was already used with different content.");
+  }
+}
+
 /** Answered with 400; the write needs an `Idempotency-Key` so that it can be retried safely. */
 export class IdempotencyKeyRequiredException extends BadRequestException {
   constructor() {
@@ -132,6 +140,12 @@ const toErrorResponse = (exception: unknown): ErrorResponse => {
       body: {
         error: { code: "stale_revision", message: exception.message, current: exception.current },
       },
+    };
+  }
+  if (exception instanceof IdempotencyKeyReusedException) {
+    return {
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+      body: { error: { code: "idempotency_key_reused", message: exception.message } },
     };
   }
   if (exception instanceof StaleGameRevisionException) {

@@ -465,6 +465,51 @@ describeWithDatabase("POST /games/:gameId/plays retried after a later write", (d
   });
 });
 
+describeWithDatabase("POST /games/:gameId/plays reusing an Idempotency-Key", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
+
+  const post = (expectedGameRevision: number, play: PlayRevision) =>
+    fetch(`${baseUrl()}${playsPath}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "key-reused",
+        "x-expected-game-revision": String(expectedGameRevision),
+      },
+      body: JSON.stringify(play),
+    });
+
+  describe.each([
+    {
+      name: "another play",
+      expectedGameRevision: preparedGame.gameRevision,
+      play: play2,
+    },
+    {
+      name: "another expected game revision",
+      expectedGameRevision: preparedGame.gameRevision + 1,
+      play: play1,
+    },
+  ])("with $name", ({ expectedGameRevision, play }) => {
+    it("answers 422 idempotency_key_reused and writes nothing", async () => {
+      const first = await post(preparedGame.gameRevision, play1);
+
+      const response = await post(expectedGameRevision, play);
+
+      expect(first.status).toBe(201);
+      expect(response.status).toBe(422);
+      expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+      expect(await response.json()).toStrictEqual({
+        error: { code: "idempotency_key_reused", message: expect.stringMatching(/.+/) },
+      });
+      const packageResponse = await fetch(`${baseUrl()}/games/${gameId}/package`);
+      expect(((await packageResponse.json()) as GamePackage).gameRevision).toBe(
+        preparedGame.gameRevision + 1,
+      );
+    });
+  });
+});
+
 describeWithDatabase("PUT /games/:gameId/plays/:playId", (databaseUrl) => {
   const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
   const create = createIn(baseUrl);

@@ -11,7 +11,6 @@ import {
   Post,
   Put,
   Res,
-  UnprocessableEntityException,
 } from "@nestjs/common";
 import { parsePlayCorrection, parsePlayRevision } from "@stats/contracts";
 import type { ContractIssue, ContractResult } from "@stats/contracts";
@@ -26,6 +25,7 @@ import type {
 import {
   ExpectedGameRevisionRequiredException,
   IdempotencyKeyRequiredException,
+  IdempotencyKeyReusedException,
   StaleGameRevisionException,
   StaleRevisionException,
 } from "../errors/error-format";
@@ -150,9 +150,7 @@ class PlaysController {
       throw new StaleGameRevisionException(result.current.gameRevision);
     }
     if (result.kind === "rejected_reused_id") {
-      throw new UnprocessableEntityException(
-        "The Idempotency-Key was already used with different content.",
-      );
+      throw new IdempotencyKeyReusedException();
     }
     return this.respond(valid.value, response, acknowledgedRevision(result));
   }
@@ -193,9 +191,7 @@ class PlaysController {
       throw new StaleRevisionException(result.current);
     }
     if (result.kind === "rejected_reused_id") {
-      throw new UnprocessableEntityException(
-        "The Idempotency-Key was already used with different content.",
-      );
+      throw new IdempotencyKeyReusedException();
     }
     return this.respond(valid.value, response, acknowledgedRevision(result));
   }
