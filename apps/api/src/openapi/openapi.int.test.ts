@@ -1,7 +1,3 @@
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import type { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing";
 import { Validator } from "@seriousme/openapi-schema-validator";
 import { parsePlayCorrection, parsePlayRevision } from "@stats/contracts";
 import type { GamePackage } from "@stats/contracts";
@@ -13,11 +9,9 @@ import {
   referenceGameSetup,
 } from "@stats/test-fixtures";
 import { Ajv2020 } from "ajv/dist/2020";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AppModule } from "../app";
-
-/** Games the in-memory repository starts with, as a device would download them. */
-const PREPARED_GAMES = "PREPARED_GAMES";
+import { describe, expect, it } from "vitest";
+import { serveWithPreparedGame } from "../persistence/test-api";
+import { describeWithDatabase } from "../persistence/test-database";
 
 const preparedGame: GamePackage = { setup: referenceGameSetup, gameRevision: 1 };
 const { gameId } = referenceGameSetup;
@@ -38,6 +32,9 @@ type Operation = {
   readonly responses: Readonly<Record<string, unknown>>;
 };
 
+/** A response that may describe headers next to its body. */
+type ResponseWithHeaders = { readonly headers?: Readonly<Record<string, unknown>> };
+
 type OpenApiDocument = {
   readonly openapi: string;
   readonly paths: Readonly<Record<string, Readonly<Record<string, Operation>>>>;
@@ -50,8 +47,8 @@ const expectedOperations: readonly {
   readonly statuses: readonly string[];
 }[] = [
   { method: "get", path: "/health", statuses: ["200"] },
-  { method: "post", path: PLAYS, statuses: ["201", "400", "404"] },
-  { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "428"] },
+  { method: "post", path: PLAYS, statuses: ["201", "400", "404", "409", "422"] },
+  { method: "put", path: PLAY, statuses: ["200", "400", "404", "409", "422", "428"] },
   { method: "get", path: PACKAGE, statuses: ["200", "404"] },
 ];
 
@@ -133,31 +130,8 @@ const responseSchema = (document: OpenApiDocument, method: string, path: string,
     "schema",
   );
 
-/** Starts `AppModule` with the prepared game for each test and returns its base URL. */
-const serveWithPreparedGame = (): (() => string) => {
-  let app: INestApplication | undefined;
-  let baseUrl = "";
-
-  beforeEach(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PREPARED_GAMES)
-      .useValue([preparedGame])
-      .compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    await app.listen(0, "127.0.0.1");
-    const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${port}`;
-  });
-
-  afterEach(async () => {
-    await app?.close();
-  });
-
-  return () => baseUrl;
-};
-
-describe("GET /openapi.json", () => {
-  const baseUrl = serveWithPreparedGame();
+describeWithDatabase("GET /openapi.json", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
 
   const fetchDocument = async (): Promise<OpenApiDocument> => {
     const response = await fetch(`${baseUrl()}/openapi.json`);
@@ -167,12 +141,28 @@ describe("GET /openapi.json", () => {
     return (await response.json()) as OpenApiDocument;
   };
 
-  const send = (method: string, path: string, body: unknown, headers = {}) =>
-    fetch(`${baseUrl()}${path}`, {
+  let keyCount = 0;
+
+  /** The game revision a client has last seen; a game that is not prepared has none to read. */
+  const gameRevisionFor = async (path: string): Promise<string> => {
+    const [, gamePath] = /^(\/games\/[^/]+)\//.exec(path) ?? [];
+    const response = await fetch(`${baseUrl()}${gamePath}/package`);
+    return response.ok ? String(((await response.json()) as GamePackage).gameRevision) : "0";
+  };
+
+  const send = async (method: string, path: string, body: unknown, headers = {}) => {
+    keyCount += 1;
+    return fetch(`${baseUrl()}${path}`, {
       method,
-      headers: { "content-type": JSON_MEDIA_TYPE, ...headers },
+      headers: {
+        "content-type": JSON_MEDIA_TYPE,
+        "idempotency-key": `key-${keyCount}`,
+        "x-expected-game-revision": await gameRevisionFor(path),
+        ...headers,
+      },
       body: JSON.stringify(body),
     });
+  };
 
   it("serves the document as JSON", async () => {
     const response = await fetch(`${baseUrl()}/openapi.json`);
@@ -252,6 +242,31 @@ describe("GET /openapi.json", () => {
 
       expect(validate({})).toBe(false);
     });
+  });
+
+  it.each([
+    { method: "post", path: PLAYS, headers: ["idempotency-key", "x-expected-game-revision"] },
+    { method: "put", path: PLAY, headers: ["idempotency-key", "if-match"] },
+  ])("requires the headers of $method $path", async ({ method, path, headers }) => {
+    const operation = (await fetchDocument()).paths[path]?.[method];
+
+    const required = (operation?.parameters ?? [])
+      .filter((parameter) => parameter.in === "header" && parameter.required === true)
+      .map((parameter) => parameter.name.toLowerCase());
+
+    expect(sorted(required)).toStrictEqual(sorted(headers));
+  });
+
+  it.each([
+    { method: "post", path: PLAYS, status: "201" },
+    { method: "put", path: PLAY, status: "200" },
+  ])("describes the revision headers of the $status of $method $path", async (target) => {
+    const operation = (await fetchDocument()).paths[target.path]?.[target.method];
+    const response = operation?.responses[target.status] as ResponseWithHeaders | undefined;
+
+    expect(Object.keys(response?.headers ?? {}).map((name) => name.toLowerCase())).toStrictEqual(
+      expect.arrayContaining(["x-game-revision", "x-projection-game-revision"]),
+    );
   });
 
   it("requires the expected play revision in If-Match on a correction", async () => {
@@ -370,6 +385,56 @@ describe("GET /openapi.json", () => {
       expect(validate(await response.json())).toBe(true);
     });
 
+    it("409 on a create at a stale game revision", async () => {
+      const validate = responseSchema(await fetchDocument(), "post", PLAYS, "409");
+      const response = await send("POST", `/games/${gameId}/plays`, play1, {
+        "x-expected-game-revision": "0",
+      });
+
+      expect(response.status).toBe(409);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("422 on a create that reuses an Idempotency-Key", async () => {
+      const validate = responseSchema(await fetchDocument(), "post", PLAYS, "422");
+      const reused = { "idempotency-key": "key-reused" };
+      await send("POST", `/games/${gameId}/plays`, play1, reused);
+
+      const response = await send(
+        "POST",
+        `/games/${gameId}/plays`,
+        { ...play1, orderKey: "z" },
+        reused,
+      );
+
+      expect(response.status).toBe(422);
+      expect(validate(await response.json())).toBe(true);
+    });
+
+    it("422 on a correction that reuses an Idempotency-Key", async () => {
+      const validate = responseSchema(await fetchDocument(), "put", PLAY, "422");
+      for (const play of referenceGameBeforeCorrection) {
+        await send("POST", `/games/${gameId}/plays`, play);
+      }
+      const options = { "if-match": '"1"', "idempotency-key": "key-reused" };
+      await send(
+        "PUT",
+        `/games/${gameId}/plays/ref-play-6`,
+        { play: play6Revision2, reason: "A" },
+        options,
+      );
+
+      const response = await send(
+        "PUT",
+        `/games/${gameId}/plays/ref-play-6`,
+        { play: play6Revision2, reason: "B" },
+        options,
+      );
+
+      expect(response.status).toBe(422);
+      expect(validate(await response.json())).toBe(true);
+    });
+
     it("428 on a correction without If-Match", async () => {
       const validate = responseSchema(await fetchDocument(), "put", PLAY, "428");
       const response = await send("PUT", `/games/${gameId}/plays/ref-play-6`, {
@@ -383,8 +448,8 @@ describe("GET /openapi.json", () => {
   });
 });
 
-describe("GET /docs", () => {
-  const baseUrl = serveWithPreparedGame();
+describeWithDatabase("GET /docs", (databaseUrl) => {
+  const baseUrl = serveWithPreparedGame(databaseUrl, preparedGame);
 
   it("serves an API reference page that loads the OpenAPI document", async () => {
     const response = await fetch(`${baseUrl()}/docs`);

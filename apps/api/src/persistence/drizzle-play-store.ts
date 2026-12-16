@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { GamePackage } from "@stats/contracts";
 import type { PlayRevision } from "@stats/domain";
@@ -27,7 +28,12 @@ import { parseStoredGame, rosterRowsOf, setupColumnsOf, storedSetupOf } from "./
 import { commandHash, parseStoredPlay, receiptCheck } from "./stored-play";
 import type { ReceiptCheck } from "./stored-play";
 
-const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
+/** `apps/api/drizzle`, found from `src/persistence` in the source tree and from `dist` in the build. */
+const migrationsFolder =
+  ["../../drizzle", "../drizzle"]
+    .map((path) => fileURLToPath(new URL(path, import.meta.url)))
+    .find((folder) => existsSync(folder)) ??
+  fileURLToPath(new URL("../../drizzle", import.meta.url));
 
 type Database = NodePgDatabase;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];

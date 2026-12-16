@@ -24,6 +24,20 @@ const pathParameter = (name: string, description: string) => ({
   schema: { type: "string" },
 });
 
+const headerParameter = (name: string, description: string, schema: JsonSchema) => ({
+  name,
+  in: "header",
+  required: true,
+  description,
+  schema,
+});
+
+const idempotencyKeyParameter = headerParameter(
+  "Idempotency-Key",
+  "A client-generated key for this command. Repeating it with identical content returns the recorded result and writes nothing; reusing it with other content is rejected.",
+  { type: "string", minLength: 1 },
+);
+
 const gameIdParameter = pathParameter("gameId", "The prepared game.");
 
 const error = (description: string) => json(description, ref("ApiError"));
@@ -57,6 +71,28 @@ const errorSchemas: Readonly<Record<string, JsonSchema>> = {
     required: ["error"],
     additionalProperties: false,
   },
+  StaleGameRevisionError: {
+    type: "object",
+    properties: {
+      error: {
+        type: "object",
+        properties: {
+          code: { const: "stale_game_revision" },
+          message: { type: "string" },
+          current: {
+            type: "object",
+            properties: { gameRevision: { type: "integer" } },
+            required: ["gameRevision"],
+            additionalProperties: false,
+          },
+        },
+        required: ["code", "message", "current"],
+        additionalProperties: false,
+      },
+    },
+    required: ["error"],
+    additionalProperties: false,
+  },
   StaleRevisionError: {
     type: "object",
     properties: {
@@ -76,10 +112,25 @@ const errorSchemas: Readonly<Record<string, JsonSchema>> = {
   },
 };
 
-const projection = json(
-  "The provisional game projection: situations, statistics, and issues, recalculated from the current plays.",
-  ref("GameProjection"),
-);
+const revisionHeader = (description: string) => ({
+  description,
+  schema: { type: "integer" },
+});
+
+const projection = {
+  ...json(
+    "The provisional game projection: situations, statistics, and issues, recalculated from the current plays. A repeated command returns the current projection, not the one of its first answer.",
+    ref("GameProjection"),
+  ),
+  headers: {
+    "X-Game-Revision": revisionHeader(
+      "The game revision the command committed at. A repeated command acknowledges the revision of its first commit.",
+    ),
+    "X-Projection-Game-Revision": revisionHeader(
+      "The game revision the returned projection is calculated from.",
+    ),
+  },
+};
 
 /**
  * The OpenAPI 3.1 description of the API, as plain data. Body schemas come from the shared
@@ -120,8 +171,16 @@ export const createOpenApiDocument = (): JsonSchema => ({
         operationId: "createPlay",
         summary: "Create a play",
         description:
-          "The body is the play at revision 1, in the game of the path. Yards must fit the field of the game's ruleset: from −(field length − 1) to field length − 1.",
-        parameters: [gameIdParameter],
+          "The body is the play at revision 1, in the game of the path. Yards must fit the field of the game's ruleset: from −(field length − 1) to field length − 1. A retry with the same `Idempotency-Key` and identical content is recognized before its game revision is checked.",
+        parameters: [
+          gameIdParameter,
+          idempotencyKeyParameter,
+          headerParameter(
+            "X-Expected-Game-Revision",
+            "The game revision the client last saw, as a non-negative integer.",
+            { type: "string", pattern: "^[0-9]+$" },
+          ),
+        ],
         requestBody: {
           required: true,
           content: { [JSON_MEDIA_TYPE]: { schema: ref("PlayRevision") } },
@@ -129,9 +188,16 @@ export const createOpenApiDocument = (): JsonSchema => ({
         responses: {
           "201": projection,
           "400": error(
-            "`invalid_payload`: the play breaks the contract, targets another game, or has yards beyond the field. `details` lists the issues.",
+            "`idempotency_key_required` or `expected_game_revision_required`: a header is missing. `invalid_payload`: the play breaks the contract, targets another game, or has yards beyond the field; `details` lists the issues.",
           ),
           "404": error("`not_found`: the game is not prepared."),
+          "409": json(
+            "`stale_game_revision`: the game is at another revision; `current.gameRevision` is that revision. Nothing was written.",
+            ref("StaleGameRevisionError"),
+          ),
+          "422": error(
+            "`idempotency_key_reused`: the key was already used with other content. Nothing was written.",
+          ),
         },
       },
     },
@@ -144,6 +210,7 @@ export const createOpenApiDocument = (): JsonSchema => ({
         parameters: [
           gameIdParameter,
           pathParameter("playId", "The play to correct."),
+          idempotencyKeyParameter,
           {
             name: "If-Match",
             in: "header",
@@ -159,12 +226,15 @@ export const createOpenApiDocument = (): JsonSchema => ({
         responses: {
           "200": projection,
           "400": error(
-            "`invalid_payload`: the play breaks the contract, is not the targeted play, does not follow the expected revision, or has yards beyond the field.",
+            "`idempotency_key_required`: the header is missing. `invalid_payload`: the play breaks the contract, is not the targeted play, does not follow the expected revision, or has yards beyond the field.",
           ),
           "404": error("`not_found`: the game is not prepared or the play does not exist."),
           "409": json(
             "`stale_revision`: the play has a newer revision; `current` is that revision. Nothing was written.",
             ref("StaleRevisionError"),
+          ),
+          "422": error(
+            "`idempotency_key_reused`: the key was already used with other content, including another reason. Nothing was written.",
           ),
           "428": error("`precondition_required`: `If-Match` is missing or malformed."),
         },

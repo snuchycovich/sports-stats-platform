@@ -1,42 +1,20 @@
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import type { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing";
 import { parseGamePackage } from "@stats/contracts";
 import type { GamePackage } from "@stats/contracts";
 import { referenceGameSetup } from "@stats/test-fixtures";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AppModule } from "../app";
-
-/** Games the API starts with, as a device would download them. */
-const PREPARED_GAMES = "PREPARED_GAMES";
+import { expect, it } from "vitest";
+import { serveWithPreparedGame } from "../persistence/test-api";
+import { describeWithDatabase } from "../persistence/test-database";
 
 const preparedGame: GamePackage = { setup: referenceGameSetup, gameRevision: 1 };
 const { gameId } = referenceGameSetup;
 
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
-describe("GET /games/:gameId/package", () => {
-  let app: INestApplication | undefined;
-  let baseUrl = "";
-
-  beforeEach(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PREPARED_GAMES)
-      .useValue([preparedGame])
-      .compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    await app.listen(0, "127.0.0.1");
-    const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${port}`;
-  });
-
-  afterEach(async () => {
-    await app?.close();
-  });
+describeWithDatabase("GET /games/:gameId/package", (databaseUrl) => {
+  const serverUrl = serveWithPreparedGame(databaseUrl, preparedGame);
 
   const download = (id: string): Promise<Response> =>
-    fetch(`${baseUrl}/games/${encodeURIComponent(id)}/package`);
+    fetch(`${serverUrl()}/games/${encodeURIComponent(id)}/package`);
 
   it("answers 200 with JSON", async () => {
     const response = await download(gameId);
