@@ -80,6 +80,51 @@ const createFakeServer = (
   return { fetch: fetchFake, requests, mostInFlight: () => mostInFlight };
 };
 
+/**
+ * A server with command receipts: a key seen before with the same request gets the recorded
+ * revision and no new effect, and with another request it is refused. The response of the
+ * keys in `lose` is lost after the write is committed.
+ */
+const createIdempotentServer = (initialRevision: number, losing: readonly string[]) => {
+  const lose = new Set(losing);
+  let revision = initialRevision;
+  const receipts = new Map<string, { readonly fingerprint: string; readonly revision: number }>();
+  const effects: string[] = [];
+  const requests: SentRequest[] = [];
+  let refused = 0;
+  const fetchFake = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    const request = {
+      method: init?.method ?? "GET",
+      url: String(input),
+      headers,
+      body: String(init?.body),
+    };
+    requests.push(request);
+    const key = headers["idempotency-key"] ?? "";
+    const fingerprint = JSON.stringify(request);
+    const known = receipts.get(key);
+    if (known !== undefined && known.fingerprint !== fingerprint) {
+      refused += 1;
+      return new Response("{}", { status: 422 });
+    }
+    const committed = known?.revision ?? (revision += 1);
+    if (known === undefined) {
+      receipts.set(key, { fingerprint, revision: committed });
+      effects.push(String((JSON.parse(request.body) as { readonly playId: string }).playId));
+      if (lose.has(key)) {
+        lose.delete(key);
+        return new Response("{}", { status: 504 });
+      }
+    }
+    return new Response("{}", {
+      status: 201,
+      headers: { "content-type": "application/json", "x-game-revision": String(committed) },
+    });
+  };
+  return { fetch: fetchFake, requests, effects, revision: () => revision, refused: () => refused };
+};
+
 afterEach(() => {
   for (const store of openStores.splice(0)) {
     store.close();
@@ -295,6 +340,31 @@ describe("sendPendingCommands", () => {
           expectedGameRevision: request?.headers["x-expected-game-revision"],
         })),
       ).toStrictEqual([{ commandId: "cmd-0002", expectedGameRevision: "2" }]);
+    });
+
+    it("retries a command whose response was lost with the identical request, producing one effect", async () => {
+      const store = await capturedAtReload();
+      const server = createIdempotentServer(1, ["cmd-0002"]);
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: server.fetch });
+      const reloaded = await reopen(store);
+      await sendPendingCommands({
+        store: reloaded,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: server.fetch,
+      });
+      const afterRetry = await reopen(reloaded);
+
+      const sentOfSecond = server.requests.filter(
+        ({ headers }) => headers["idempotency-key"] === "cmd-0002",
+      );
+      expect(sentOfSecond).toHaveLength(2);
+      expect(sentOfSecond[1]).toStrictEqual(sentOfSecond[0]);
+      expect(server.refused()).toBe(0);
+      expect(server.effects).toStrictEqual([`${gameId}-play-1`, `${gameId}-play-2`]);
+      expect(server.revision()).toBe(3);
+      expect(await afterRetry.listPendingCommands(gameId)).toStrictEqual([]);
     });
   });
 });

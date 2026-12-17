@@ -104,6 +104,11 @@ export type CaptureStore = {
   readonly listPendingEntries: (gameId: string) => Promise<readonly PendingEntry[]>;
   /** Fixes the request a pending command is sent with. */
   readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<void>;
+  /**
+   * The game revision of the last write the server acknowledged at the revision the client
+   * expected, or 0 when none was; the base that the next command is known to follow.
+   */
+  readonly getVerifiedRevision: (gameId: string) => Promise<number>;
   /** Records the server's answer to a command, which is then no longer pending. */
   readonly acknowledgeCommand: (commandId: string, acknowledgment: Acknowledgment) => Promise<void>;
   readonly close: () => void;
@@ -296,6 +301,11 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
     listPendingEntries: async (gameId) =>
       (await pendingRows(gameId)).map(({ command, request }) =>
         request === undefined ? { command } : { command, request },
+      ),
+    getVerifiedRevision: async (gameId) =>
+      (await database.outbox.where("gameId").equals(gameId).toArray()).reduce(
+        (highest, { acknowledgment }) => Math.max(highest, acknowledgment?.gameRevision ?? 0),
+        0,
       ),
     acknowledgeCommand: async (commandId, acknowledgment) => {
       await database.outbox.update(commandId, { acknowledgment });

@@ -12,7 +12,8 @@ type Sender = {
  * Sends the pending commands of a game to the play API, one at a time in causal order. The
  * revision a command is first sent with is the higher of the one it was captured at and the last
  * verified revision of our own acknowledged writes, so plays captured offline from the same
- * revision can follow each other. The verified revision advances only when a write is
+ * revision can follow each other. A run starts from the verified revision that earlier runs
+ * stored, so a command sent again after a reload is judged against its true base. It advances only when a write is
  * acknowledged at exactly the known revision plus one: a larger one means that someone else's
  * changes were not seen, and the run stops before the next command. The request is stored before
  * its first send and sent unchanged ever after. A command that is not accepted stops the run,
@@ -25,7 +26,7 @@ export const sendPendingCommands = async ({
   apiBaseUrl,
   fetch: send,
 }: Sender): Promise<void> => {
-  let verifiedRevision = 0;
+  let verifiedRevision = await store.getVerifiedRevision(gameId);
   for (const { command, request: fixed } of await store.listPendingEntries(gameId)) {
     const knownRevision = Math.max(command.expectedGameRevision, verifiedRevision);
     const request = fixed ?? playRequestOf(command, knownRevision);
