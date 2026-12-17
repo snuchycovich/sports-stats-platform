@@ -1,0 +1,231 @@
+import "fake-indexeddb/auto";
+import type { GamePackage } from "@stats/contracts";
+import type { PlayDraft } from "@stats/domain";
+import { referenceGameSetup } from "@stats/test-fixtures";
+import { afterEach, describe, expect, it } from "vitest";
+import type { CaptureService } from "../capture-service";
+import { openCaptureStore } from "../dexie-capture-service";
+import type { CaptureStore } from "../dexie-capture-service";
+import { playRequestOf } from "./play-request";
+import type { PlayRequest } from "./play-request";
+import { sendPendingCommands } from "./send-pending-commands";
+
+const gameId = referenceGameSetup.gameId;
+const gamePackage: GamePackage = { setup: referenceGameSetup, gameRevision: 1 };
+
+const rushDraft = (yards: number): PlayDraft => ({
+  family: "rush",
+  period: 1,
+  ballCarrier: { kind: "identified", playerId: "home-22" },
+  yards,
+});
+
+let databaseCount = 0;
+const openStores: CaptureStore[] = [];
+
+const openPreparedStore = async (): Promise<CaptureStore> => {
+  let commands = 0;
+  const store = await openCaptureStore({
+    databaseName: `sync-test-${++databaseCount}`,
+    deviceId: "tablet-01",
+    newCommandId: () => `cmd-${String(++commands).padStart(4, "0")}`,
+    now: () => "2026-12-03T18:30:00.000Z",
+  });
+  openStores.push(store);
+  await store.prepareGame(gamePackage);
+  return store;
+};
+
+type SentRequest = {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+};
+
+/** A server that accepts every create and moves its game revision up by one each time. */
+const createFakeServer = (
+  initialRevision: number,
+  /** Runs when a request arrives, before the server answers. */
+  onRequest: (request: SentRequest) => Promise<void> = async () => {},
+  /** The revision each answer acknowledges, in order; by default one more than the last. */
+  acknowledged: readonly number[] = [],
+) => {
+  let revision = initialRevision;
+  let answers = 0;
+  let inFlight = 0;
+  let mostInFlight = 0;
+  const requests: SentRequest[] = [];
+  const fetchFake = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    inFlight += 1;
+    mostInFlight = Math.max(mostInFlight, inFlight);
+    const request = {
+      method: init?.method ?? "GET",
+      url: String(input),
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+      body: String(init?.body),
+    };
+    requests.push(request);
+    await onRequest(request);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    revision = acknowledged[answers] ?? revision + 1;
+    answers += 1;
+    inFlight -= 1;
+    return new Response("{}", {
+      status: 201,
+      headers: { "content-type": "application/json", "x-game-revision": String(revision) },
+    });
+  };
+  return { fetch: fetchFake, requests, mostInFlight: () => mostInFlight };
+};
+
+afterEach(() => {
+  for (const store of openStores.splice(0)) {
+    store.close();
+  }
+});
+
+/** The request kept on the outbox row of a command, as a reload would find it. */
+const storedRequestOf = async (
+  store: CaptureStore,
+  commandId: string,
+): Promise<PlayRequest | undefined> => {
+  const row: unknown = await store.database.outbox.get(commandId);
+  return (row as { readonly request?: PlayRequest }).request;
+};
+
+describe("sendPendingCommands", () => {
+  it("sends two plays captured offline at the same revision one at a time, the second at the revision the first reached", async () => {
+    const store = await openPreparedStore();
+    const service = await store.openCaptureService(gameId);
+    await service?.savePlay(rushDraft(4));
+    await service?.savePlay(rushDraft(7));
+    const server = createFakeServer(1);
+
+    await sendPendingCommands({
+      store,
+      gameId,
+      apiBaseUrl: "/api",
+      fetch: server.fetch,
+    });
+
+    expect(
+      server.requests.map(({ method, url, headers }) => ({
+        method,
+        url,
+        key: headers["idempotency-key"],
+        expectedGameRevision: headers["x-expected-game-revision"],
+      })),
+    ).toStrictEqual([
+      {
+        method: "POST",
+        url: `/api/games/${gameId}/plays`,
+        key: "cmd-0001",
+        expectedGameRevision: "1",
+      },
+      {
+        method: "POST",
+        url: `/api/games/${gameId}/plays`,
+        key: "cmd-0002",
+        expectedGameRevision: "2",
+      },
+    ]);
+    expect(server.mostInFlight()).toBe(1);
+  });
+
+  describe("the effective request", () => {
+    it("is stored on the outbox row before the command is first sent", async () => {
+      const store = await openPreparedStore();
+      const service = await store.openCaptureService(gameId);
+      await service?.savePlay(rushDraft(4));
+      const storedWhenSent: (PlayRequest | undefined)[] = [];
+      const server = createFakeServer(1, async () => {
+        storedWhenSent.push(await storedRequestOf(store, "cmd-0001"));
+      });
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: server.fetch });
+
+      const [sent] = server.requests;
+      expect(storedWhenSent).toStrictEqual([
+        {
+          method: sent?.method,
+          path: `/games/${gameId}/plays`,
+          headers: sent?.headers,
+          body: sent?.body,
+        },
+      ]);
+    });
+
+    it("is sent unchanged when the command already has one, whatever its revision has become", async () => {
+      const store = await openPreparedStore();
+      const service = await store.openCaptureService(gameId);
+      await service?.savePlay(rushDraft(4));
+      const [command] = await store.listPendingCommands(gameId);
+      if (command === undefined) {
+        throw new Error("Expected a pending command");
+      }
+      const request = playRequestOf(command, 5);
+      await store.database.outbox
+        .where("commandId")
+        .equals(command.commandId)
+        .modify((row) => {
+          Object.assign(row, { request });
+        });
+      const server = createFakeServer(5);
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: server.fetch });
+
+      expect(server.requests).toStrictEqual([
+        {
+          method: request.method,
+          url: `/api${request.path}`,
+          headers: request.headers,
+          body: request.body,
+        },
+      ]);
+    });
+  });
+
+  describe("an acknowledgment that skips a revision the client has not seen", () => {
+    it.each([
+      {
+        name: "of a new play",
+        capture: async (service: CaptureService) => {
+          await service.savePlay(rushDraft(4));
+          await service.savePlay(rushDraft(7));
+        },
+        // Known revision 1, acknowledged at 3: revision 2 was written by someone else.
+        acknowledged: [3],
+        sent: ["cmd-0001"],
+        unsent: "cmd-0002",
+      },
+      {
+        name: "of a correction",
+        capture: async (service: CaptureService) => {
+          await service.savePlay(rushDraft(4));
+          await service.correctPlay(`${gameId}-play-1`, rushDraft(9), "Wrong yardage");
+          await service.savePlay(rushDraft(7));
+        },
+        // The correction is sent knowing revision 2 and acknowledged at 4.
+        acknowledged: [2, 4],
+        sent: ["cmd-0001", "cmd-0002"],
+        unsent: "cmd-0003",
+      },
+    ])("stops the run, so the next command $name is not sent", async (scenario) => {
+      const store = await openPreparedStore();
+      const service = await store.openCaptureService(gameId);
+      if (service === undefined) {
+        throw new Error("Expected the prepared game to be available");
+      }
+      await scenario.capture(service);
+      const server = createFakeServer(1, async () => {}, scenario.acknowledged);
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: server.fetch });
+
+      expect(server.requests.map(({ headers }) => headers["idempotency-key"])).toStrictEqual(
+        scenario.sent,
+      );
+      expect(await storedRequestOf(store, scenario.unsent)).toBeUndefined();
+    });
+  });
+});

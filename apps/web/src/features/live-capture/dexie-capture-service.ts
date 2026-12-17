@@ -11,6 +11,7 @@ import Dexie from "dexie";
 import type { Table } from "dexie";
 import { correctedRevision, newPlayRevision } from "./capture-service";
 import type { CaptureService, RevisionEntry } from "./capture-service";
+import type { PlayRequest } from "./sync/play-request";
 
 /** Whether live capture is still active; it is separate from the validation of the results. */
 type CaptureStatus = "open" | "closed";
@@ -35,6 +36,8 @@ type StoredCommand = {
   readonly gameId: string;
   readonly localSequence: number;
   readonly command: CaptureCommand;
+  /** Fixed before the first send, so that every retry sends the same request. */
+  readonly request?: PlayRequest;
 };
 
 /**
@@ -68,6 +71,12 @@ export type CaptureStoreOptions = {
   readonly now: () => string;
 };
 
+/** A command not yet acknowledged, with the request it is sent with once that is fixed. */
+type PendingEntry = {
+  readonly command: CaptureCommand;
+  readonly request?: PlayRequest;
+};
+
 export type CaptureStore = {
   readonly database: CaptureDatabase;
   readonly prepareGame: (gamePackage: GamePackage) => Promise<void>;
@@ -82,6 +91,10 @@ export type CaptureStore = {
   readonly getUncertaintySummary: (gameId: string) => Promise<UncertaintySummary>;
   /** Commands not yet acknowledged, in causal (local sequence) order. */
   readonly listPendingCommands: (gameId: string) => Promise<readonly CaptureCommand[]>;
+  /** The pending commands of a game in causal order, with their fixed requests. */
+  readonly listPendingEntries: (gameId: string) => Promise<readonly PendingEntry[]>;
+  /** Fixes the request a pending command is sent with. */
+  readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<void>;
   readonly close: () => void;
 };
 
@@ -265,6 +278,13 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).map(
         ({ command }) => command,
       ),
+    listPendingEntries: async (gameId) =>
+      (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).map(
+        ({ command, request }) => (request === undefined ? { command } : { command, request }),
+      ),
+    setCommandRequest: async (commandId, request) => {
+      await database.outbox.update(commandId, { request });
+    },
     close: () => database.close(),
   };
 };
