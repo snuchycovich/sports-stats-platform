@@ -38,6 +38,15 @@ type StoredCommand = {
   readonly command: CaptureCommand;
   /** Fixed before the first send, so that every retry sends the same request. */
   readonly request?: PlayRequest;
+  /** Set when the server accepted the command; it then leaves the pending queue. */
+  readonly acknowledgment?: Acknowledgment;
+};
+
+/** What the server answered for an accepted command. */
+type Acknowledgment = {
+  readonly status: number;
+  /** The game revision the command committed at, from `X-Game-Revision`. */
+  readonly gameRevision: number;
 };
 
 /**
@@ -95,6 +104,8 @@ export type CaptureStore = {
   readonly listPendingEntries: (gameId: string) => Promise<readonly PendingEntry[]>;
   /** Fixes the request a pending command is sent with. */
   readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<void>;
+  /** Records the server's answer to a command, which is then no longer pending. */
+  readonly acknowledgeCommand: (commandId: string, acknowledgment: Acknowledgment) => Promise<void>;
   readonly close: () => void;
 };
 
@@ -225,6 +236,12 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
 
   const loadGamePackage = async (gameId: string) => (await database.games.get(gameId))?.gamePackage;
 
+  /** Commands the server has not accepted yet, in causal (local sequence) order. */
+  const pendingRows = async (gameId: string) =>
+    (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).filter(
+      ({ acknowledgment }) => acknowledgment === undefined,
+    );
+
   return {
     database,
     prepareGame: async (gamePackage) => {
@@ -275,13 +292,14 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       });
     },
     listPendingCommands: async (gameId) =>
-      (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).map(
-        ({ command }) => command,
-      ),
+      (await pendingRows(gameId)).map(({ command }) => command),
     listPendingEntries: async (gameId) =>
-      (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).map(
-        ({ command, request }) => (request === undefined ? { command } : { command, request }),
+      (await pendingRows(gameId)).map(({ command, request }) =>
+        request === undefined ? { command } : { command, request },
       ),
+    acknowledgeCommand: async (commandId, acknowledgment) => {
+      await database.outbox.update(commandId, { acknowledgment });
+    },
     setCommandRequest: async (commandId, request) => {
       await database.outbox.update(commandId, { request });
     },

@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import type { GamePackage } from "@stats/contracts";
 import type { PlayDraft } from "@stats/domain";
 import { referenceGameSetup } from "@stats/test-fixtures";
+import Dexie from "dexie";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CaptureService } from "../capture-service";
 import { openCaptureStore } from "../dexie-capture-service";
@@ -226,6 +227,74 @@ describe("sendPendingCommands", () => {
         scenario.sent,
       );
       expect(await storedRequestOf(store, scenario.unsent)).toBeUndefined();
+    });
+  });
+
+  describe("after a reload", () => {
+    const databaseName = "sync-reload-test";
+
+    /** Opens the same local database again, as a page reload does. */
+    const reopen = async (store: CaptureStore): Promise<CaptureStore> => {
+      store.close();
+      const reopened = await openCaptureStore({
+        databaseName,
+        deviceId: "tablet-01",
+        newCommandId: () => "unused",
+        now: () => "2026-12-03T18:30:00.000Z",
+      });
+      openStores.push(reopened);
+      return reopened;
+    };
+
+    const capturedAtReload = async (): Promise<CaptureStore> => {
+      let commands = 0;
+      const store = await openCaptureStore({
+        databaseName,
+        deviceId: "tablet-01",
+        newCommandId: () => `cmd-${String(++commands).padStart(4, "0")}`,
+        now: () => "2026-12-03T18:30:00.000Z",
+      });
+      openStores.push(store);
+      await store.prepareGame(gamePackage);
+      const service = await store.openCaptureService(gameId);
+      await service?.savePlay(rushDraft(4));
+      await service?.savePlay(rushDraft(7));
+      return store;
+    };
+
+    afterEach(async () => {
+      await Dexie.delete(databaseName);
+    });
+
+    it("keeps acknowledged commands out of the pending queue", async () => {
+      const store = await capturedAtReload();
+      const server = createFakeServer(1);
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: server.fetch });
+      const reopened = await reopen(store);
+
+      expect(await reopened.listPendingCommands(gameId)).toStrictEqual([]);
+      expect(await reopened.listPendingEntries(gameId)).toStrictEqual([]);
+    });
+
+    it("keeps only the command that was not accepted, with its persisted request", async () => {
+      const store = await capturedAtReload();
+      const server = createFakeServer(1);
+      let calls = 0;
+      const refusing = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        calls += 1;
+        return calls === 2 ? new Response("{}", { status: 503 }) : server.fetch(input, init);
+      };
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: refusing });
+      const reopened = await reopen(store);
+
+      expect(
+        (await reopened.listPendingEntries(gameId)).map(({ command, request }) => ({
+          commandId: command.commandId,
+          expectedGameRevision: request?.headers["x-expected-game-revision"],
+        })),
+      ).toStrictEqual([{ commandId: "cmd-0002", expectedGameRevision: "2" }]);
     });
   });
 });

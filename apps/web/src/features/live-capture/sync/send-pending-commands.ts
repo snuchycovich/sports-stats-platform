@@ -41,6 +41,10 @@ export const sendPendingCommands = async ({
     if (!response.ok || revision !== knownRevision + 1) {
       return;
     }
+    await store.acknowledgeCommand(command.commandId, {
+      status: response.status,
+      gameRevision: revision,
+    });
     verifiedRevision = revision;
   }
 };
