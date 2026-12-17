@@ -367,4 +367,87 @@ describe("sendPendingCommands", () => {
       expect(await afterRetry.listPendingCommands(gameId)).toStrictEqual([]);
     });
   });
+
+  describe("a network failure", () => {
+    /** A fetch that never reaches the server, as the browser reports it. */
+    const unreachable = () => {
+      const attempts: SentRequest[] = [];
+      const fetchFake = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        attempts.push({
+          method: init?.method ?? "GET",
+          url: String(input),
+          headers: Object.fromEntries(new Headers(init?.headers).entries()),
+          body: String(init?.body),
+        });
+        throw new TypeError("Failed to fetch");
+      };
+      return { fetch: fetchFake, attempts };
+    };
+
+    const captureTwoPlays = async (): Promise<CaptureStore> => {
+      const store = await openPreparedStore();
+      const service = await store.openCaptureService(gameId);
+      await service?.savePlay(rushDraft(4));
+      await service?.savePlay(rushDraft(7));
+      return store;
+    };
+
+    it("leaves the command pending, stops the run cleanly, and keeps the next command unsent", async () => {
+      const store = await captureTwoPlays();
+      const network = unreachable();
+
+      await expect(
+        sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: network.fetch }),
+      ).resolves.toBeUndefined();
+
+      expect(network.attempts).toHaveLength(1);
+      expect(
+        (await store.listPendingEntries(gameId)).map(({ command, request }) => ({
+          commandId: command.commandId,
+          stored: request !== undefined,
+        })),
+      ).toStrictEqual([
+        { commandId: "cmd-0001", stored: true },
+        { commandId: "cmd-0002", stored: false },
+      ]);
+    });
+
+    it("sends the persisted request unchanged on the next attempt", async () => {
+      const store = await captureTwoPlays();
+      const network = unreachable();
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: network.fetch });
+      const server = createFakeServer(1);
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: server.fetch });
+
+      expect(server.requests[0]).toStrictEqual(network.attempts[0]);
+      expect(await store.listPendingCommands(gameId)).toStrictEqual([]);
+    });
+
+    it("does not hide a storage error or a programming error", async () => {
+      const store = await captureTwoPlays();
+      const server = createFakeServer(1);
+      const failingStorage: CaptureStore = {
+        ...store,
+        setCommandRequest: async () => {
+          throw new Error("The disk is full");
+        },
+      };
+      const buggy = async (): Promise<Response> => {
+        throw new RangeError("A bug in the caller");
+      };
+
+      await expect(
+        sendPendingCommands({
+          store: failingStorage,
+          gameId,
+          apiBaseUrl: "/api",
+          fetch: server.fetch,
+        }),
+      ).rejects.toThrow("The disk is full");
+      await expect(
+        sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: buggy }),
+      ).rejects.toThrow("A bug in the caller");
+    });
+  });
 });

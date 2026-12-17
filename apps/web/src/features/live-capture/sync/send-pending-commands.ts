@@ -1,11 +1,35 @@
 import type { CaptureStore } from "../dexie-capture-service";
 import { playRequestOf } from "./play-request";
+import type { PlayRequest } from "./play-request";
 
 type Sender = {
   readonly store: CaptureStore;
   readonly gameId: string;
   readonly apiBaseUrl: string;
   readonly fetch: typeof fetch;
+};
+
+/**
+ * The response, or `undefined` when the request never completed. A browser reports a network
+ * failure as a `TypeError`; any other error is not a transport failure and is thrown on.
+ */
+const sendOrNothing = async (
+  send: typeof fetch,
+  url: string,
+  request: PlayRequest,
+): Promise<Response | undefined> => {
+  try {
+    return await send(url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body,
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return undefined;
+    }
+    throw error;
+  }
 };
 
 /**
@@ -16,8 +40,8 @@ type Sender = {
  * stored, so a command sent again after a reload is judged against its true base. It advances only when a write is
  * acknowledged at exactly the known revision plus one: a larger one means that someone else's
  * changes were not seen, and the run stops before the next command. The request is stored before
- * its first send and sent unchanged ever after. A command that is not accepted stops the run,
- * and its dependents wait.
+ * its first send and sent unchanged ever after. A command that is not accepted, or whose request
+ * never completes, stops the run, and its dependents wait.
  * See docs/technical/synchronization.md, "Command contract".
  */
 export const sendPendingCommands = async ({
@@ -33,11 +57,14 @@ export const sendPendingCommands = async ({
     if (fixed === undefined) {
       await store.setCommandRequest(command.commandId, request);
     }
-    const response = await send(`${apiBaseUrl.replace(/\/+$/, "")}${request.path}`, {
-      method: request.method,
-      headers: request.headers,
-      body: request.body,
-    });
+    const response = await sendOrNothing(
+      send,
+      `${apiBaseUrl.replace(/\/+$/, "")}${request.path}`,
+      request,
+    );
+    if (response === undefined) {
+      return;
+    }
     const revision = Number(response.headers.get("x-game-revision"));
     if (!response.ok || revision !== knownRevision + 1) {
       return;
