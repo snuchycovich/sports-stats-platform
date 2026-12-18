@@ -342,6 +342,49 @@ describe("sendPendingCommands", () => {
       ).toStrictEqual([{ commandId: "cmd-0002", expectedGameRevision: "2" }]);
     });
 
+    it("keeps a write acknowledged across a revision gap acknowledged and blocking, through a new trigger and a reload", async () => {
+      const store = await capturedAtReload();
+      await (await store.openCaptureService(gameId))?.savePlay(rushDraft(2));
+      // cmd-0001 is acknowledged at 2 as expected; cmd-0002 at 4, so revision 3 was not seen.
+      const first = createFakeServer(1, async () => {}, [2, 4]);
+      const acknowledgmentOf = async (commandId: string): Promise<unknown> =>
+        ((await store.database.outbox.get(commandId)) as { readonly acknowledgment?: unknown })
+          .acknowledgment;
+
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: first.fetch });
+
+      expect(
+        (await store.listPendingCommands(gameId)).map(({ commandId }) => commandId),
+      ).toStrictEqual(["cmd-0003"]);
+      expect(await acknowledgmentOf("cmd-0002")).toStrictEqual({
+        status: 201,
+        gameRevision: 4,
+        gap: true,
+      });
+      expect(await store.getVerifiedRevision(gameId)).toBe(2);
+
+      const retrigger = createFakeServer(4);
+      await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: retrigger.fetch });
+      const reloaded = await reopen(store);
+      const afterReload = createFakeServer(4);
+      await sendPendingCommands({
+        store: reloaded,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: afterReload.fetch,
+      });
+
+      expect(retrigger.requests).toStrictEqual([]);
+      expect(afterReload.requests).toStrictEqual([]);
+      expect(
+        (await reloaded.listPendingEntries(gameId)).map(({ command, request }) => ({
+          commandId: command.commandId,
+          stored: request !== undefined,
+        })),
+      ).toStrictEqual([{ commandId: "cmd-0003", stored: false }]);
+      expect(await reloaded.getVerifiedRevision(gameId)).toBe(2);
+    });
+
     it("retries a command whose response was lost with the identical request, producing one effect", async () => {
       const store = await capturedAtReload();
       const server = createIdempotentServer(1, ["cmd-0002"]);

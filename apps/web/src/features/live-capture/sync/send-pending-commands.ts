@@ -38,8 +38,9 @@ const sendOrNothing = async (
  * verified revision of our own acknowledged writes, so plays captured offline from the same
  * revision can follow each other. A run starts from the verified revision that earlier runs
  * stored, so a command sent again after a reload is judged against its true base. It advances only when a write is
- * acknowledged at exactly the known revision plus one: a larger one means that someone else's
- * changes were not seen, and the run stops before the next command. The request is stored before
+ * acknowledged at exactly the known revision plus one. A larger one means that someone else's
+ * changes were not seen: the write is recorded as acknowledged across a gap, the run stops, and
+ * nothing is sent for the game until the gap is resolved. The request is stored before
  * its first send and sent unchanged ever after. A command that is not accepted, or whose request
  * never completes, stops the run, and its dependents wait.
  * See docs/technical/synchronization.md, "Command contract".
@@ -50,6 +51,9 @@ export const sendPendingCommands = async ({
   apiBaseUrl,
   fetch: send,
 }: Sender): Promise<void> => {
+  if (await store.hasOpenGap(gameId)) {
+    return;
+  }
   let verifiedRevision = await store.getVerifiedRevision(gameId);
   for (const { command, request: fixed } of await store.listPendingEntries(gameId)) {
     const knownRevision = Math.max(command.expectedGameRevision, verifiedRevision);
@@ -66,7 +70,15 @@ export const sendPendingCommands = async ({
       return;
     }
     const revision = Number(response.headers.get("x-game-revision"));
-    if (!response.ok || revision !== knownRevision + 1) {
+    if (!response.ok || !Number.isInteger(revision) || revision <= knownRevision) {
+      return;
+    }
+    if (revision > knownRevision + 1) {
+      await store.acknowledgeCommand(command.commandId, {
+        status: response.status,
+        gameRevision: revision,
+        gap: true,
+      });
       return;
     }
     await store.acknowledgeCommand(command.commandId, {

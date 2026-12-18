@@ -47,6 +47,11 @@ type Acknowledgment = {
   readonly status: number;
   /** The game revision the command committed at, from `X-Game-Revision`. */
   readonly gameRevision: number;
+  /**
+   * Set when the command committed after a revision the client has not seen. The command stays
+   * acknowledged, but nothing after it is sent until those changes are applied.
+   */
+  readonly gap?: true;
 };
 
 /**
@@ -104,6 +109,8 @@ export type CaptureStore = {
   readonly listPendingEntries: (gameId: string) => Promise<readonly PendingEntry[]>;
   /** Fixes the request a pending command is sent with. */
   readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<void>;
+  /** Whether a write was acknowledged across a revision gap that has not been resolved. */
+  readonly hasOpenGap: (gameId: string) => Promise<boolean>;
   /**
    * The game revision of the last write the server acknowledged at the revision the client
    * expected, or 0 when none was; the base that the next command is known to follow.
@@ -302,9 +309,16 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       (await pendingRows(gameId)).map(({ command, request }) =>
         request === undefined ? { command } : { command, request },
       ),
+    hasOpenGap: async (gameId) =>
+      (await database.outbox.where("gameId").equals(gameId).toArray()).some(
+        ({ acknowledgment }) => acknowledgment?.gap === true,
+      ),
     getVerifiedRevision: async (gameId) =>
       (await database.outbox.where("gameId").equals(gameId).toArray()).reduce(
-        (highest, { acknowledgment }) => Math.max(highest, acknowledgment?.gameRevision ?? 0),
+        (highest, { acknowledgment }) =>
+          acknowledgment === undefined || acknowledgment.gap === true
+            ? highest
+            : Math.max(highest, acknowledgment.gameRevision),
         0,
       ),
     acknowledgeCommand: async (commandId, acknowledgment) => {
