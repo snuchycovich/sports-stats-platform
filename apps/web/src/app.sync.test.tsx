@@ -69,6 +69,7 @@ const seedPendingPlay = async (): Promise<void> => {
   });
   try {
     await store.prepareGame(referencePackage);
+    await store.saveServerState({ gameId, cursor: "opaque-cursor-1", gameRevision: 1, plays: [] });
     await (await store.openCaptureService(gameId))?.savePlay(rushDraft);
   } finally {
     store.close();

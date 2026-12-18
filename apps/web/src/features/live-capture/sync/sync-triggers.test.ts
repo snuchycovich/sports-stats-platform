@@ -91,6 +91,7 @@ const countRuns = (run: () => Promise<RunOutcome>) => {
 describe("sync triggers with the outbox sender", () => {
   it("sends a command captured during a run in a single follow-up, whatever the triggers during that run, and never overlaps runs", async () => {
     const { store, service } = await openCapture();
+    await store.saveServerState({ gameId, cursor: "opaque-cursor-1", gameRevision: 1, plays: [] });
     await service.savePlay(rushDraft(4));
     const firstRequestArrived = gate();
     const releaseFirstResponse = gate();
@@ -152,6 +153,7 @@ describe("sync triggers with the outbox sender", () => {
 
   it("does not start a follow-up after a run stopped on a network failure", async () => {
     const { store, service } = await openCapture();
+    await store.saveServerState({ gameId, cursor: "opaque-cursor-1", gameRevision: 1, plays: [] });
     await service.savePlay(rushDraft(4));
     const requestArrived = gate();
     const failResponse = gate();
