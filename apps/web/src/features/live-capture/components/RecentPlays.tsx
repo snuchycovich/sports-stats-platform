@@ -7,7 +7,8 @@ import type {
   TeamSide,
 } from "@stats/domain";
 import { attributionName, playSide } from "../format-stats";
-import { passLabels, reviewLabels, rushLabels, statsLabels } from "../labels";
+import { passLabels, reviewLabels, rushLabels, statsLabels, syncLabels } from "../labels";
+import type { SyncStatus } from "../sync/sync-status";
 
 export const describePlay = (
   setup: GameSetup,
@@ -43,11 +44,13 @@ export const RecentPlays = ({
   plays,
   output,
   onReview,
+  syncStatus,
 }: {
   readonly setup: GameSetup;
   readonly plays: readonly PlayRevision[];
   readonly output: EngineOutput;
   readonly onReview?: (playId: string) => void;
+  readonly syncStatus?: SyncStatus | undefined;
 }) => (
   <ul aria-label={rushLabels.recentPlays} className="space-y-1">
     {plays.map((play, index) => {
@@ -60,6 +63,16 @@ export const RecentPlays = ({
             {describePlay(setup, playSide(play, output), play.observation)}
             {unresolved && ` · ${statsLabels.unresolvedFlag}`}
           </span>{" "}
+          {syncStatus?.states[play.playId] !== undefined && (
+            <>
+              <span className="text-sm font-medium">
+                {syncLabels[syncStatus.states[play.playId] ?? "local"]}
+              </span>
+              {syncStatus.explanations[play.playId] !== undefined && (
+                <span className="text-sm text-error">{syncStatus.explanations[play.playId]}</span>
+              )}
+            </>
+          )}
           {onReview !== undefined && (
             <button
               type="button"

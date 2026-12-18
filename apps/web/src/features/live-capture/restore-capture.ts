@@ -5,6 +5,8 @@ import { loadGame } from "./game-package/load-game";
 import type { GamePackageSource, LoadedGame } from "./game-package/load-game";
 import { syncOutbox } from "./sync/send-pending-commands";
 import { startSyncController } from "./sync/sync-controller";
+import { readSyncStatus } from "./sync/sync-status";
+import type { SyncStatus } from "./sync/sync-status";
 import type { SyncController, SyncEvents } from "./sync/sync-controller";
 import type { CaptureClosure } from "./types/capture-screen-props";
 
@@ -27,7 +29,11 @@ export type RestoredCapture = {
    * pending commands. The caller stops the handle when the game is left. It is available while
    * the game is open in live capture and in Review Mode.
    */
-  readonly startSync?: () => SyncController;
+  readonly startSync?: (onSettled: () => void) => SyncController;
+  /** The sync state of each play, and why a play conflicts; it follows the local database. */
+  readonly readSyncStatus?: () => Promise<SyncStatus>;
+  /** The sync state when the game was opened, so that the screen shows it from its first render. */
+  readonly initialSyncStatus?: SyncStatus;
 };
 
 const unavailable: RestoredCapture = { game: { kind: "unavailable" }, initialPlays: [] };
@@ -73,19 +79,26 @@ export const restoreCapture = async (
     const startSync =
       sync === undefined
         ? undefined
-        : () =>
+        : (onSettled: () => void) =>
             startSyncController({
               run: () =>
                 syncOutbox({ store, gameId, apiBaseUrl: sync.apiBaseUrl, fetch: sync.fetch }),
               events: sync.events,
               onError: sync.onError,
+              onSettled,
             });
     return {
       game: { ...game, output },
       captureService,
       initialPlays,
       closure,
-      ...(startSync === undefined ? {} : { startSync }),
+      ...(startSync === undefined
+        ? {}
+        : {
+            startSync,
+            readSyncStatus: () => readSyncStatus(store, gameId),
+            initialSyncStatus: await readSyncStatus(store, gameId),
+          }),
     };
   } catch {
     return unavailable;

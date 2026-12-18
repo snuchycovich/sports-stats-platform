@@ -1,8 +1,9 @@
 import type { EngineOutput, PlayRevision, UncertaintySummary } from "@stats/domain";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CaptureService } from "../capture-service";
 import type { LoadedGame } from "../game-package/load-game";
 import { closingLabels, labels, rushLabels, statsLabels } from "../labels";
+import type { SyncStatus } from "../sync/sync-status";
 import type { CaptureScreenProps } from "../types/capture-screen-props";
 import { playSide } from "../format-stats";
 import { ClosingSummary } from "./ClosingSummary";
@@ -45,6 +46,7 @@ export const ReadyGame = ({
   captureService,
   initialPlays = [],
   closure,
+  sync,
 }: CaptureScreenProps & { readonly game: ReadyLoadedGame }) => {
   const [snapshot, setSnapshot] = useState<{
     readonly output: EngineOutput;
@@ -52,6 +54,17 @@ export const ReadyGame = ({
   }>({ output: game.output, plays: initialPlays });
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [reviewedId, setReviewedId] = useState<string>();
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | undefined>(sync?.initialStatus);
+
+  const refreshSyncStatus = useCallback(async (): Promise<void> => {
+    try {
+      setSyncStatus(await sync?.readStatus());
+    } catch {
+      setSyncStatus(undefined);
+    }
+  }, [sync]);
+
+  useEffect(() => sync?.subscribe(() => void refreshSyncStatus()), [sync, refreshSyncStatus]);
 
   const [closed, setClosed] = useState(closure?.closed ?? false);
   const [closingSummary, setClosingSummary] = useState<UncertaintySummary>();
@@ -93,6 +106,7 @@ export const ReadyGame = ({
       const [plays, projection] = await Promise.all([service.listPlays(), service.getProjection()]);
       setSnapshot({ plays, output: projection });
       setRefreshFailed(false);
+      await refreshSyncStatus();
     } catch {
       setRefreshFailed(true);
     }
@@ -203,6 +217,7 @@ export const ReadyGame = ({
                 plays={plays}
                 output={output}
                 onReview={setReviewedId}
+                syncStatus={syncStatus}
               />
             </section>
           )}

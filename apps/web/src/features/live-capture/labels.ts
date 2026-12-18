@@ -52,6 +52,14 @@ export const labels: Labels = {
   retrySync: "Retry sync",
 };
 
+/** The sync state of a play, kept apart from its review state. */
+export const syncLabels = {
+  local: "Local",
+  pending: "Pending",
+  synced: "Synced",
+  conflict: "Conflict",
+} as const;
+
 export const rushLabels = {
   rush: "Rush",
   carrier: "Ball carrier",

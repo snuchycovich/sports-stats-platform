@@ -1,3 +1,5 @@
+import type { CaptureCommand } from "@stats/contracts";
+import type { PlayRevision } from "@stats/domain";
 import type { CaptureStore } from "../dexie-capture-service";
 import { playRequestOf } from "./play-request";
 import type { RunOutcome } from "./sync-controller";
@@ -11,6 +13,88 @@ type Sender = {
   readonly fetch: typeof fetch;
   /** Called when the run ends before every pending command was sent. */
   readonly onStop?: () => void;
+};
+
+type Refusal = Parameters<CaptureStore["recordConflict"]>[1];
+
+/** An error body that has a code and a message, whatever else the server says in it. */
+const serverErrorOf = async (response: Response): Promise<Refusal["error"]> => {
+  const body: unknown = await response.json().catch(() => undefined);
+  const error =
+    typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return { ...error, code: error.code, message: error.message };
+  }
+  return { code: "unexpected_response", message: "The server refused the command." };
+};
+
+/**
+ * What to keep when the server refuses a command: a 409 is a change someone else made, and
+ * another client error means the command is refused as it stands. A timeout, a rate limit, or
+ * a server error is temporary, so nothing is kept and the command is sent again.
+ */
+const refusalOf = async (response: Response): Promise<Refusal | undefined> => {
+  const { status } = response;
+  if (status === 409) {
+    return { kind: "conflict", status, error: await serverErrorOf(response) };
+  }
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return { kind: "rejected", status, error: await serverErrorOf(response) };
+  }
+  return undefined;
+};
+
+/**
+ * Records what the server answered to a command. It returns the game revision the command was
+ * acknowledged at, or `undefined` when the run must stop: the command was refused (and is kept
+ * as a conflict when it will not be accepted as it is), the answer is not usable, or the
+ * acknowledgment skipped a revision, which is recorded as a gap.
+ */
+const settle = async (
+  store: CaptureStore,
+  command: CaptureCommand,
+  response: Response,
+  knownRevision: number,
+): Promise<number | undefined> => {
+  if (!response.ok) {
+    const refusal = await refusalOf(response);
+    if (refusal !== undefined) {
+      await store.recordConflict(command.commandId, refusal);
+    }
+    return undefined;
+  }
+  const revision = Number(response.headers.get("x-game-revision"));
+  if (!Number.isInteger(revision) || revision <= knownRevision) {
+    return undefined;
+  }
+  const gap = revision > knownRevision + 1;
+  await store.acknowledgeCommand(command.commandId, {
+    status: response.status,
+    gameRevision: revision,
+    ...(gap ? { gap: true as const } : {}),
+  });
+  return gap ? undefined : revision;
+};
+
+/** The server's play when it is a later revision than the correction expected. */
+const staleServerPlayOf = (
+  command: CaptureCommand,
+  serverPlays: ReadonlyMap<string, PlayRevision>,
+): PlayRevision | undefined => {
+  if (command.commandType !== "correct_play") {
+    return undefined;
+  }
+  const serverPlay = serverPlays.get(command.target.playId);
+  return serverPlay !== undefined && serverPlay.revision > command.expectedPlayRevision
+    ? serverPlay
+    : undefined;
 };
 
 /**
@@ -33,23 +117,30 @@ export const sendPendingCommands = async ({
   fetch: send,
   onStop = () => {},
 }: Sender): Promise<void> => {
-  if (await store.hasOpenGap(gameId)) {
+  if ((await store.hasOpenGap(gameId)) || (await store.hasOpenConflict(gameId))) {
     onStop();
     return;
   }
   let verifiedRevision = await store.getVerifiedRevision(gameId);
-  const serverRevisions = new Map(
-    ((await store.getServerState(gameId))?.plays ?? []).map((play) => [play.playId, play.revision]),
+  const serverPlays = new Map(
+    ((await store.getServerState(gameId))?.plays ?? []).map((play) => [play.playId, play]),
   );
   for (const { command, request: fixed } of await store.listPendingEntries(gameId)) {
     // A correction that was never sent is a conflict when the server holds a later revision of
-    // its play. The proposal stays as it is, and so do the commands that follow it. A command
-    // that was sent has its request replayed, and the server resolves its key.
-    if (
-      fixed === undefined &&
-      command.commandType === "correct_play" &&
-      (serverRevisions.get(command.target.playId) ?? 0) > command.expectedPlayRevision
-    ) {
+    // its play. The proposal is kept as it is, with the server's play as the explanation, and
+    // the commands that follow it wait. A command that was sent has its request replayed, and
+    // the server resolves its key.
+    const stale = fixed === undefined ? staleServerPlayOf(command, serverPlays) : undefined;
+    if (stale !== undefined) {
+      await store.recordConflict(command.commandId, {
+        kind: "conflict",
+        error: {
+          code: "stale_revision",
+          message:
+            "The play has a newer revision on the server than the one this change builds on.",
+          current: stale,
+        },
+      });
       onStop();
       return;
     }
@@ -67,25 +158,12 @@ export const sendPendingCommands = async ({
       onStop();
       return;
     }
-    const revision = Number(response.headers.get("x-game-revision"));
-    if (!response.ok || !Number.isInteger(revision) || revision <= knownRevision) {
+    const acknowledged = await settle(store, command, response, knownRevision);
+    if (acknowledged === undefined) {
       onStop();
       return;
     }
-    if (revision > knownRevision + 1) {
-      await store.acknowledgeCommand(command.commandId, {
-        status: response.status,
-        gameRevision: revision,
-        gap: true,
-      });
-      onStop();
-      return;
-    }
-    await store.acknowledgeCommand(command.commandId, {
-      status: response.status,
-      gameRevision: revision,
-    });
-    verifiedRevision = revision;
+    verifiedRevision = acknowledged;
   }
 };
 

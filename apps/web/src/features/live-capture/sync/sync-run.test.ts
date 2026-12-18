@@ -228,15 +228,24 @@ describe("a sync run without server state", () => {
     expect(outcome).toBe("stopped");
     expect(api.log).not.toContain("PUT cmd-0002");
     expect(api.log).not.toContain("POST cmd-0003");
-    expect((await pendingIds(store)).filter((id) => id !== "cmd-0001")).toStrictEqual([
-      "cmd-0002",
-      "cmd-0003",
+    const proposal = pendingBefore.find(({ command }) => command.commandId === "cmd-0002")?.command;
+    expect(await store.listConflicts(gameId)).toStrictEqual([
+      {
+        command: proposal,
+        conflict: {
+          kind: "conflict",
+          error: {
+            code: "stale_revision",
+            message: expect.stringMatching(/.+/),
+            current: correctedElsewhere,
+          },
+        },
+      },
     ]);
-    expect(
-      (await store.listPendingEntries(gameId)).filter(
-        ({ command }) => command.commandId !== "cmd-0001",
-      ),
-    ).toStrictEqual(pendingBefore.filter(({ command }) => command.commandId !== "cmd-0001"));
+    expect(await pendingIds(store)).toStrictEqual(["cmd-0003"]);
+    expect(await store.listPendingEntries(gameId)).toStrictEqual(
+      pendingBefore.filter(({ command }) => command.commandId === "cmd-0003"),
+    );
   });
 });
 

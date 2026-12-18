@@ -12,6 +12,7 @@ import type { Table } from "dexie";
 import { correctedRevision, newPlayRevision } from "./capture-service";
 import type { CaptureService, RevisionEntry } from "./capture-service";
 import type { PlayRequest } from "./sync/play-request";
+import type { SyncState } from "./sync/sync-status";
 
 /** Whether live capture is still active; it is separate from the validation of the results. */
 type CaptureStatus = "open" | "closed";
@@ -40,6 +41,24 @@ type StoredCommand = {
   readonly request?: PlayRequest;
   /** Set when the server accepted the command; it then leaves the pending queue. */
   readonly acknowledgment?: Acknowledgment;
+  /** Set when the server refused the command, or its target moved: it waits for a decision. */
+  readonly conflict?: ConflictRecord;
+};
+
+/** What the server said about a command it refused, exactly as it said it. */
+type ServerError = { readonly code: string; readonly message: string } & Readonly<
+  Record<string, unknown>
+>;
+
+/**
+ * A command that cannot be sent as it is. A `conflict` is a change someone else made to what
+ * the command builds on; a `rejected` command was refused as it stands. Its proposal is the
+ * command itself, kept untouched.
+ */
+type ConflictRecord = {
+  readonly kind: "conflict" | "rejected";
+  readonly status?: number;
+  readonly error: ServerError;
 };
 
 /**
@@ -134,6 +153,16 @@ export type CaptureStore = {
    * with a pending correction: the server holds a later revision of the play than it expected.
    */
   readonly resolveCoveredGaps: (gameId: string) => Promise<void>;
+  /** Keeps a command that cannot be sent, with the explanation; it leaves the pending queue. */
+  readonly recordConflict: (commandId: string, conflict: ConflictRecord) => Promise<void>;
+  /** The commands kept as conflicts, in causal order, each with its explanation. */
+  readonly listConflicts: (
+    gameId: string,
+  ) => Promise<readonly { readonly command: CaptureCommand; readonly conflict: ConflictRecord }[]>;
+  /** Whether a command of the game is kept as a conflict; nothing is sent while one is. */
+  readonly hasOpenConflict: (gameId: string) => Promise<boolean>;
+  /** The sync state of each play that has a command, from its latest command. */
+  readonly listSyncStates: (gameId: string) => Promise<Readonly<Record<string, SyncState>>>;
   /** Whether a write was acknowledged across a revision gap that has not been resolved. */
   readonly hasOpenGap: (gameId: string) => Promise<boolean>;
   /**
@@ -152,6 +181,8 @@ type CloseResult =
 
 type WriteResult = { readonly ok: true } | { readonly ok: false; readonly code: "write_failed" };
 
+const revisionKey = ({ playId, revision }: PlayRevision): string => `${playId}:${revision}`;
+
 const createService = async (
   database: CaptureDatabase,
   options: CaptureStoreOptions,
@@ -162,6 +193,14 @@ const createService = async (
   const { gameId } = setup;
   const rows = await database.revisions.where("gameId").equals(gameId).toArray();
   const history: PlayRevision[] = rows.map(({ play }) => play);
+  // The server's plays join the local ones without being copied into them. A revision that both
+  // hold is the same revision, so it counts once.
+  const known = new Set(history.map(revisionKey));
+  for (const play of (await database.serverState.get(gameId))?.plays ?? []) {
+    if (!known.has(revisionKey(play))) {
+      history.push(play);
+    }
+  }
   const reasons = new Map<string, string>(
     rows.flatMap(({ playId, revision, reason }) =>
       reason === undefined ? [] : [[`${playId}:${revision}`, reason]],
@@ -276,7 +315,7 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
   /** Commands the server has not accepted yet, in causal (local sequence) order. */
   const pendingRows = async (gameId: string) =>
     (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).filter(
-      ({ acknowledgment }) => acknowledgment === undefined,
+      ({ acknowledgment, conflict }) => acknowledgment === undefined && conflict === undefined,
     );
 
   return {
@@ -366,6 +405,31 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
           }
         }
       }),
+    recordConflict: async (commandId, conflict) => {
+      await database.outbox.update(commandId, { conflict });
+    },
+    listConflicts: async (gameId) =>
+      (await database.outbox.where("gameId").equals(gameId).sortBy("localSequence")).flatMap(
+        ({ command, conflict }) => (conflict === undefined ? [] : [{ command, conflict }]),
+      ),
+    hasOpenConflict: async (gameId) =>
+      (await database.outbox.where("gameId").equals(gameId).toArray()).some(
+        ({ conflict }) => conflict !== undefined,
+      ),
+    listSyncStates: async (gameId) => {
+      const rows = await database.outbox.where("gameId").equals(gameId).sortBy("localSequence");
+      return Object.fromEntries(
+        rows.map(({ command, request, acknowledgment, conflict }): [string, SyncState] => {
+          if (conflict !== undefined) {
+            return [command.target.playId, "conflict"];
+          }
+          if (acknowledgment !== undefined) {
+            return [command.target.playId, "synced"];
+          }
+          return [command.target.playId, request === undefined ? "local" : "pending"];
+        }),
+      );
+    },
     hasOpenGap: async (gameId) =>
       (await database.outbox.where("gameId").equals(gameId).toArray()).some(
         ({ acknowledgment }) => acknowledgment?.gap === true,

@@ -13,6 +13,8 @@ type SyncControllerOptions = {
   readonly events: SyncEvents;
   /** Receives the error of a run that failed; a failed run never stops the controller. */
   readonly onError: (error: unknown) => void;
+  /** Called after every run, however it ended, so that what it changed can be shown. */
+  readonly onSettled?: () => void;
 };
 
 export type SyncController = {
@@ -33,6 +35,7 @@ export const startSyncController = ({
   run,
   events,
   onError,
+  onSettled = () => {},
 }: SyncControllerOptions): SyncController => {
   let active: Promise<void> | undefined;
   let followUpQueued = false;
@@ -45,6 +48,7 @@ export const startSyncController = ({
       })
       .then((outcome) => {
         active = undefined;
+        onSettled();
         const queued = followUpQueued;
         followUpQueued = false;
         if (outcome === "complete" && queued) {
