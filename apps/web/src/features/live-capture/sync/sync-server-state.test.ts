@@ -71,13 +71,22 @@ const openStoreWithPendingPlays = async (): Promise<CaptureStore> => {
   return store;
 };
 
+/** A store with two pending local plays and the given server state already stored. */
+const openStoreWithServerState = async (
+  state: Parameters<CaptureStore["saveServerState"]>[0],
+): Promise<CaptureStore> => {
+  const store = await openStoreWithPendingPlays();
+  await store.saveServerState(state);
+  return store;
+};
+
 type Call = { readonly method: string; readonly url: string };
 
-const serve = (respond: () => Response | Promise<Response>) => {
+const serve = (respond: (url: string) => Response | Promise<Response>) => {
   const calls: Call[] = [];
   const fetchFake = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     calls.push({ method: init?.method ?? "GET", url: String(input) });
-    return respond();
+    return respond(String(input));
   };
   return { fetch: fetchFake, calls };
 };
@@ -229,14 +238,8 @@ describe("syncServerState", () => {
       projection: { versions: snapshot.projection.versions },
     });
 
-    const openStoreWithServerState = async (): Promise<CaptureStore> => {
-      const store = await openStoreWithPendingPlays();
-      await store.saveServerState(storedState);
-      return store;
-    };
-
     it("requests the changes after the cursor and stores the plays, revision, and next cursor", async () => {
-      const store = await openStoreWithServerState();
+      const store = await openStoreWithServerState(storedState);
       const api = serve(() => json(changes));
 
       const outcome = await syncServerState({
@@ -262,7 +265,7 @@ describe("syncServerState", () => {
     });
 
     it("applies the changes in game revision order, whatever order they arrive in", async () => {
-      const store = await openStoreWithServerState();
+      const store = await openStoreWithServerState(storedState);
       const reversed = { ...changes, changes: [...changes.changes].reverse() };
       const api = serve(() => json(reversed));
 
@@ -277,7 +280,7 @@ describe("syncServerState", () => {
     });
 
     it("leaves the local revisions and the pending commands unchanged", async () => {
-      const store = await openStoreWithServerState();
+      const store = await openStoreWithServerState(storedState);
       const revisionsBefore = await store.database.revisions.toArray();
       const pendingBefore = await store.listPendingEntries(gameId);
       const api = serve(() => json(changes));
@@ -289,7 +292,7 @@ describe("syncServerState", () => {
     });
 
     it("keeps the previous state and cursor when the changes break the contract", async () => {
-      const store = await openStoreWithServerState();
+      const store = await openStoreWithServerState(storedState);
       const { nextCursor: _nextCursor, ...withoutNextCursor } = changes;
       const api = serve(() => json(withoutNextCursor));
 
@@ -305,7 +308,7 @@ describe("syncServerState", () => {
     });
 
     it("keeps the previous state and cursor, and reports the error, when storing the result fails", async () => {
-      const store = await openStoreWithServerState();
+      const store = await openStoreWithServerState(storedState);
       store.database.serverState.hook("updating", () => {
         throw new Error("The disk is full");
       });
@@ -316,6 +319,146 @@ describe("syncServerState", () => {
       ).rejects.toThrow("The disk is full");
 
       expect(await serverStateRow(store)).toStrictEqual(copyOf(storedState));
+    });
+  });
+
+  describe("with a cursor the server no longer serves", () => {
+    const firstFive = referenceGameBeforeCorrection.slice(0, 5);
+    const storedState = { gameId, cursor: "opaque-cursor-3", gameRevision: 3, plays: firstFive };
+    const currentSnapshot = copyOf({
+      gameId,
+      gameRevision: 7,
+      cursor: "opaque-cursor-7",
+      plays: referenceGameAfterCorrection,
+      projection: calculateGame(
+        { setup: referenceGameSetup, plays: referenceGameAfterCorrection },
+        PROTOTYPE_RULESET,
+      ),
+    });
+    const expired = (): Response =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "cursor_expired",
+            message: "The cursor is outside the changes this server can serve.",
+            snapshot: `/games/${gameId}/snapshot`,
+            current: { gameRevision: 7 },
+          },
+        }),
+        { status: 410, headers: { "content-type": "application/json" } },
+      );
+    const changesUrl = (cursor: string): string =>
+      `/api/games/${gameId}/changes?after=${encodeURIComponent(cursor)}`;
+    const snapshotUrl = `/api/games/${gameId}/snapshot`;
+
+    /** The changes route answers 410 for the stored cursor, and the snapshot is served. */
+    const respondExpired = (snapshotResponse: () => Response | Promise<Response>) =>
+      serve((url) => (url.includes("/changes") ? expired() : snapshotResponse()));
+
+    it("fetches the snapshot and replaces the server state with it, cursor included", async () => {
+      const store = await openStoreWithServerState(storedState);
+      const api = respondExpired(() => json(currentSnapshot));
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: api.fetch,
+      });
+
+      expect(outcome).toBe("complete");
+      expect(api.calls).toStrictEqual([
+        { method: "GET", url: changesUrl("opaque-cursor-3") },
+        { method: "GET", url: snapshotUrl },
+      ]);
+      expect(await serverStateRow(store)).toStrictEqual({
+        gameId,
+        cursor: "opaque-cursor-7",
+        gameRevision: 7,
+        plays: copyOf(referenceGameAfterCorrection),
+      });
+    });
+
+    it("resumes from the cursor of that snapshot", async () => {
+      const store = await openStoreWithServerState(storedState);
+      const recovery = respondExpired(() => json(currentSnapshot));
+      await syncServerState({ store, gameId, apiBaseUrl: "/api", fetch: recovery.fetch });
+      const resumed = serve(() =>
+        json({
+          changes: [],
+          nextCursor: "opaque-cursor-7",
+          gameRevision: 7,
+          projection: { versions: currentSnapshot.projection.versions },
+        }),
+      );
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: resumed.fetch,
+      });
+
+      expect(outcome).toBe("complete");
+      expect(resumed.calls).toStrictEqual([{ method: "GET", url: changesUrl("opaque-cursor-7") }]);
+    });
+
+    it("keeps the local revisions and the pending commands", async () => {
+      const store = await openStoreWithServerState(storedState);
+      const revisionsBefore = await store.database.revisions.toArray();
+      const pendingBefore = await store.listPendingEntries(gameId);
+      const api = respondExpired(() => json(currentSnapshot));
+
+      await syncServerState({ store, gameId, apiBaseUrl: "/api", fetch: api.fetch });
+
+      expect(await store.database.revisions.toArray()).toStrictEqual(revisionsBefore);
+      expect(await store.listPendingEntries(gameId)).toStrictEqual(pendingBefore);
+      expect(pendingBefore).toHaveLength(2);
+    });
+
+    it.each([
+      {
+        name: "the snapshot request fails",
+        snapshotResponse: (): Response => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+      {
+        name: "the snapshot is refused",
+        snapshotResponse: (): Response => new Response("{}", { status: 503 }),
+      },
+      {
+        name: "the snapshot breaks the contract",
+        snapshotResponse: (): Response => json({ ...currentSnapshot, cursor: "" }),
+      },
+    ])("keeps the previous state and cursor when $name", async ({ snapshotResponse }) => {
+      const store = await openStoreWithServerState(storedState);
+      const api = respondExpired(snapshotResponse);
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: api.fetch,
+      });
+
+      expect(outcome).toBe("stopped");
+      expect(await serverStateRow(store)).toStrictEqual(copyOf(storedState));
+    });
+
+    it("does not fetch the snapshot for a failure that is not an expired cursor", async () => {
+      const store = await openStoreWithServerState(storedState);
+      const api = serve(() => new Response("{}", { status: 503 }));
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: api.fetch,
+      });
+
+      expect(outcome).toBe("stopped");
+      expect(api.calls).toStrictEqual([{ method: "GET", url: changesUrl("opaque-cursor-3") }]);
     });
   });
 });

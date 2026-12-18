@@ -31,12 +31,42 @@ const compare = (a: string, b: string): number => {
 const inServerOrder = (plays: Iterable<PlayRevision>): readonly PlayRevision[] =>
   [...plays].sort((a, b) => compare(a.orderKey, b.orderKey) || compare(a.playId, b.playId));
 
+/** Replaces the server state with the snapshot of the game, validated before it is stored. */
+const downloadSnapshot = async ({
+  store,
+  gameId,
+  gameUrl,
+  send,
+}: {
+  readonly store: CaptureStore;
+  readonly gameId: string;
+  readonly gameUrl: string;
+  readonly send: typeof fetch;
+}): Promise<RunOutcome> => {
+  const response = await fetchOrUndefined(send, `${gameUrl}/snapshot`, {
+    method: "GET",
+    headers: { accept: "application/json" },
+  });
+  if (response === undefined || !response.ok) {
+    return "stopped";
+  }
+  const parsed = parseGameSnapshot(await jsonOf(response));
+  if (!parsed.ok || parsed.value.gameId !== gameId) {
+    return "stopped";
+  }
+  const { cursor, gameRevision, plays } = parsed.value;
+  await store.saveServerState({ gameId, cursor, gameRevision, plays });
+  return "complete";
+};
+
 /**
  * Brings the server state of a game up to date. A game with no stored state starts from the
  * snapshot; one with a cursor reads the changes after it and applies them in game revision
- * order. Both are validated with the shared contracts before anything is written, and the plays,
- * revision, and cursor are stored in one write, so a request that fails, or a body that is
- * invalid, leaves the previous state whole.
+ * order. A cursor the server no longer serves, answered with 410, is replaced by a fresh
+ * snapshot, and the next read resumes from the snapshot's cursor. Every body is validated with
+ * the shared contracts before anything is written, and the plays, revision, and cursor are
+ * stored in one write, so a request that fails, or a body that is invalid, leaves the previous
+ * state whole.
  * See docs/technical/synchronization.md, "Conflicts, ordering, and recovery".
  */
 export const syncServerState = async ({
@@ -47,27 +77,24 @@ export const syncServerState = async ({
 }: ServerStateSync): Promise<RunOutcome> => {
   const gameUrl = `${apiBaseUrl.replace(/\/+$/, "")}/games/${encodeURIComponent(gameId)}`;
   const state = await store.getServerState(gameId);
+  if (state === undefined) {
+    return downloadSnapshot({ store, gameId, gameUrl, send });
+  }
   const response = await fetchOrUndefined(
     send,
-    state === undefined
-      ? `${gameUrl}/snapshot`
-      : `${gameUrl}/changes?after=${encodeURIComponent(state.cursor)}`,
+    `${gameUrl}/changes?after=${encodeURIComponent(state.cursor)}`,
     { method: "GET", headers: { accept: "application/json" } },
   );
-  if (response === undefined || !response.ok) {
+  if (response === undefined) {
     return "stopped";
   }
-  const body = await jsonOf(response);
-  if (state === undefined) {
-    const parsed = parseGameSnapshot(body);
-    if (!parsed.ok || parsed.value.gameId !== gameId) {
-      return "stopped";
-    }
-    const { cursor, gameRevision, plays } = parsed.value;
-    await store.saveServerState({ gameId, cursor, gameRevision, plays });
-    return "complete";
+  if (response.status === 410) {
+    return downloadSnapshot({ store, gameId, gameUrl, send });
   }
-  const parsed = parseGameChanges(body);
+  if (!response.ok) {
+    return "stopped";
+  }
+  const parsed = parseGameChanges(await jsonOf(response));
   if (!parsed.ok) {
     return "stopped";
   }
