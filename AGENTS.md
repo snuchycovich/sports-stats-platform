@@ -21,6 +21,8 @@ pnpm TypeScript monorepo:
 
 - Deliver the smallest change that satisfies the issue.
 - Do not commit or push unless explicitly requested.
+- Use English for code comments, tests, documentation, issue drafts, implementation plans, and generated prompts.
+- When you need the user to make a decision, give approval, or verify a result, write the request and its immediate context in Spanish. This includes asking for approval of a TDD RED before proceeding to GREEN. Keep code identifiers, commands, and exact error messages in their original form.
 - Start with the issue, the relevant documentation sections, and tests at the affected entry point. Search for symbols and inspect the scoped diff before reading larger files. Broaden the scope when resolving a dependency, failure, or ambiguity.
 - Keep cycle reports to changed paths, commands and results, and remaining blockers. Include the relevant assertion or error for failed checks.
 
