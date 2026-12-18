@@ -1,7 +1,8 @@
 /** How a run ended; only a complete one may be followed by another. */
 export type RunOutcome = "complete" | "stopped";
 
-type SyncEvents = {
+/** The window and the document, as the event sources of the triggers. */
+export type SyncEvents = {
   readonly window: EventTarget;
   readonly document: EventTarget & { readonly visibilityState: DocumentVisibilityState };
 };

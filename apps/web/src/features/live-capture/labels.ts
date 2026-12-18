@@ -23,6 +23,7 @@ type Labels = {
   readonly gameRevision: string;
   readonly ruleset: string;
   readonly statisticalPolicy: string;
+  readonly retrySync: string;
 };
 
 /** Live Capture labels in English. */
@@ -48,6 +49,7 @@ export const labels: Labels = {
   gameRevision: "Game revision",
   ruleset: "Ruleset",
   statisticalPolicy: "Statistical policy",
+  retrySync: "Retry sync",
 };
 
 export const rushLabels = {

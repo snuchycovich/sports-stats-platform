@@ -16,4 +16,6 @@ export type CaptureScreenProps = {
   readonly initialPlays?: readonly PlayRevision[];
   /** Present when closing is supported; its absence hides the End capture action. */
   readonly closure?: CaptureClosure;
+  /** Present while the game synchronizes; its absence hides the retry control. */
+  readonly sync?: { readonly retry: () => Promise<void> };
 };

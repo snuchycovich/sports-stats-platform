@@ -3,7 +3,18 @@ import type { CaptureService } from "./capture-service";
 import type { CaptureStore } from "./dexie-capture-service";
 import { loadGame } from "./game-package/load-game";
 import type { GamePackageSource, LoadedGame } from "./game-package/load-game";
+import { syncOutbox } from "./sync/send-pending-commands";
+import { startSyncController } from "./sync/sync-controller";
+import type { SyncController, SyncEvents } from "./sync/sync-controller";
 import type { CaptureClosure } from "./types/capture-screen-props";
+
+/** What synchronization needs from the page: where the API is, how to call it, what triggers it. */
+export type SyncDependencies = {
+  readonly apiBaseUrl: string;
+  readonly fetch: typeof fetch;
+  readonly events: SyncEvents;
+  readonly onError: (error: unknown) => void;
+};
 
 export type RestoredCapture = {
   readonly game: LoadedGame;
@@ -11,6 +22,12 @@ export type RestoredCapture = {
   /** The plays committed locally, so the screen opens with them. */
   readonly initialPlays: readonly PlayRevision[];
   readonly closure?: CaptureClosure;
+  /**
+   * Starts synchronizing this game: reconnection, foreground resume, and explicit retry send its
+   * pending commands. The caller stops the handle when the game is left. It is available while
+   * the game is open in live capture and in Review Mode.
+   */
+  readonly startSync?: () => SyncController;
 };
 
 const unavailable: RestoredCapture = { game: { kind: "unavailable" }, initialPlays: [] };
@@ -25,6 +42,7 @@ export const restoreCapture = async (
   openStore: () => Promise<CaptureStore>,
   source: GamePackageSource,
   gameId: string,
+  sync?: SyncDependencies,
 ): Promise<RestoredCapture> => {
   try {
     const store = await openStore();
@@ -52,7 +70,23 @@ export const restoreCapture = async (
       getSummary: () => store.getUncertaintySummary(gameId),
       close: () => store.closeCapture(gameId),
     };
-    return { game: { ...game, output }, captureService, initialPlays, closure };
+    const startSync =
+      sync === undefined
+        ? undefined
+        : () =>
+            startSyncController({
+              run: () =>
+                syncOutbox({ store, gameId, apiBaseUrl: sync.apiBaseUrl, fetch: sync.fetch }),
+              events: sync.events,
+              onError: sync.onError,
+            });
+    return {
+      game: { ...game, output },
+      captureService,
+      initialPlays,
+      closure,
+      ...(startSync === undefined ? {} : { startSync }),
+    };
   } catch {
     return unavailable;
   }

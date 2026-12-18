@@ -6,7 +6,12 @@ import {
   openCaptureStore,
   restoreCapture,
 } from "./features/live-capture";
-import type { CaptureStore, GamePackageSource, RestoredCapture } from "./features/live-capture";
+import type {
+  CaptureStore,
+  GamePackageSource,
+  RestoredCapture,
+  SyncDependencies,
+} from "./features/live-capture";
 import { ConnectionStatus } from "./shared/components/ConnectionStatus";
 import { labels } from "./shared/i18n/labels";
 
@@ -16,6 +21,16 @@ const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(ga
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 const gamePackageSource = createHttpGamePackageSource(API_BASE_URL);
+
+/** What triggers a game's synchronization, and how it reaches the API. */
+const syncDependencies: SyncDependencies = {
+  apiBaseUrl: API_BASE_URL,
+  fetch: (input, init) => globalThis.fetch(input, init),
+  events: { window, document },
+  onError: (error) => {
+    console.error("Synchronization failed", error);
+  },
+};
 
 /** The game `/` opens until games can be chosen: the reference game prepared on the API. */
 const DEFAULT_GAME_ID = "ref-game";
@@ -56,7 +71,7 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
 
   useEffect(() => {
     let current = true;
-    void restoreCapture(openLocalStore, source, gameId).then((capture) => {
+    void restoreCapture(openLocalStore, source, gameId, syncDependencies).then((capture) => {
       if (current) {
         setLoaded({ gameId, capture });
       }
@@ -65,6 +80,17 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
       current = false;
     };
   }, [source, gameId]);
+
+  const startSync = loaded?.gameId === gameId ? loaded.capture.startSync : undefined;
+  const [sync, setSync] = useState<{ readonly retry: () => Promise<void> }>();
+
+  useEffect(() => {
+    const handle = startSync?.();
+    setSync(handle);
+    return () => {
+      handle?.stop();
+    };
+  }, [startSync]);
 
   if (loaded?.gameId !== gameId) {
     return null;
@@ -77,6 +103,7 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
       initialPlays={initialPlays}
       {...(captureService === undefined ? {} : { captureService })}
       {...(closure === undefined ? {} : { closure })}
+      {...(sync === undefined ? {} : { sync })}
     />
   );
 };
