@@ -42,6 +42,17 @@ type StoredCommand = {
   readonly acknowledgment?: Acknowledgment;
 };
 
+/**
+ * What the server last told this device about a game: its plays, the game revision they belong
+ * to, and the opaque cursor to resume reading changes from. Kept apart from the local revisions.
+ */
+type StoredServerState = {
+  readonly gameId: string;
+  readonly cursor: string;
+  readonly gameRevision: number;
+  readonly plays: readonly PlayRevision[];
+};
+
 /** What the server answered for an accepted command. */
 type Acknowledgment = {
   readonly status: number;
@@ -62,6 +73,7 @@ class CaptureDatabase extends Dexie {
   readonly games: Table<StoredGame, string>;
   readonly revisions: Table<StoredRevision, [string, number]>;
   readonly outbox: Table<StoredCommand, string>;
+  readonly serverState: Table<StoredServerState, string>;
 
   constructor(name: string) {
     super(name);
@@ -70,9 +82,11 @@ class CaptureDatabase extends Dexie {
       revisions: "[playId+revision], gameId",
       outbox: "commandId, gameId",
     });
+    this.version(2).stores({ serverState: "gameId" });
     this.games = this.table("games");
     this.revisions = this.table("revisions");
     this.outbox = this.table("outbox");
+    this.serverState = this.table("serverState");
   }
 }
 
@@ -109,6 +123,10 @@ export type CaptureStore = {
   readonly listPendingEntries: (gameId: string) => Promise<readonly PendingEntry[]>;
   /** Fixes the request a pending command is sent with. */
   readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<void>;
+  /** The server state last stored for a game, or `undefined` before the first snapshot. */
+  readonly getServerState: (gameId: string) => Promise<StoredServerState | undefined>;
+  /** Replaces the server state of a game in one write. */
+  readonly saveServerState: (state: StoredServerState) => Promise<void>;
   /** Whether a write was acknowledged across a revision gap that has not been resolved. */
   readonly hasOpenGap: (gameId: string) => Promise<boolean>;
   /**
@@ -309,6 +327,10 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       (await pendingRows(gameId)).map(({ command, request }) =>
         request === undefined ? { command } : { command, request },
       ),
+    getServerState: (gameId) => database.serverState.get(gameId),
+    saveServerState: async (state) => {
+      await database.serverState.put(state);
+    },
     hasOpenGap: async (gameId) =>
       (await database.outbox.where("gameId").equals(gameId).toArray()).some(
         ({ acknowledgment }) => acknowledgment?.gap === true,

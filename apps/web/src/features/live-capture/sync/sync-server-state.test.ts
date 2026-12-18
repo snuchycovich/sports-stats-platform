@@ -1,0 +1,207 @@
+import "fake-indexeddb/auto";
+import type { CaptureCommand, GamePackage } from "@stats/contracts";
+import { PROTOTYPE_RULESET, calculateGame } from "@stats/domain";
+import type { PlayDraft, PlayRevision } from "@stats/domain";
+import { referenceGameBeforeCorrection, referenceGameSetup } from "@stats/test-fixtures";
+import Dexie from "dexie";
+import { afterEach, describe, expect, it } from "vitest";
+import { openCaptureStore } from "../dexie-capture-service";
+import type { CaptureStore } from "../dexie-capture-service";
+import { syncServerState } from "./sync-server-state";
+
+const gameId = referenceGameSetup.gameId;
+const gamePackage: GamePackage = { setup: referenceGameSetup, gameRevision: 1 };
+
+const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+const rushDraft = (yards: number): PlayDraft => ({
+  family: "rush",
+  period: 1,
+  ballCarrier: { kind: "identified", playerId: "home-22" },
+  yards,
+});
+
+const serverPlay = referenceGameBeforeCorrection[0];
+if (serverPlay === undefined) {
+  throw new Error("The fixture has no plays");
+}
+
+/** A snapshot of the game as the API sends it: another device wrote its first play. */
+const snapshot = copyOf({
+  gameId,
+  gameRevision: 3,
+  cursor: "opaque-cursor-3",
+  plays: [serverPlay],
+  projection: calculateGame({ setup: referenceGameSetup, plays: [serverPlay] }, PROTOTYPE_RULESET),
+});
+
+let databaseCount = 0;
+const openStores: CaptureStore[] = [];
+const databaseNames: string[] = [];
+
+const newDatabaseName = (): string => {
+  const name = `server-state-test-${++databaseCount}`;
+  databaseNames.push(name);
+  return name;
+};
+
+const openStore = async (databaseName: string): Promise<CaptureStore> => {
+  let commands = 0;
+  const store = await openCaptureStore({
+    databaseName,
+    deviceId: "tablet-01",
+    newCommandId: () => `cmd-${String(++commands).padStart(4, "0")}`,
+    now: () => "2026-12-03T18:30:00.000Z",
+  });
+  openStores.push(store);
+  return store;
+};
+
+/** A prepared game with two plays captured locally and not yet sent. */
+const openStoreWithPendingPlays = async (): Promise<CaptureStore> => {
+  const store = await openStore(newDatabaseName());
+  await store.prepareGame(gamePackage);
+  const service = await store.openCaptureService(gameId);
+  await service?.savePlay(rushDraft(4));
+  await service?.savePlay(rushDraft(7));
+  return store;
+};
+
+type Call = { readonly method: string; readonly url: string };
+
+const serve = (respond: () => Response | Promise<Response>) => {
+  const calls: Call[] = [];
+  const fetchFake = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    calls.push({ method: init?.method ?? "GET", url: String(input) });
+    return respond();
+  };
+  return { fetch: fetchFake, calls };
+};
+
+const json = (body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+
+/** The server state row of a game, read straight from the local database. */
+const serverStateRow = async (store: CaptureStore): Promise<unknown> =>
+  store.database.table("serverState").get(gameId);
+
+afterEach(async () => {
+  for (const store of openStores.splice(0)) {
+    store.close();
+  }
+  for (const name of databaseNames.splice(0)) {
+    await Dexie.delete(name);
+  }
+});
+
+describe("syncServerState", () => {
+  describe("without a stored cursor", () => {
+    it("requests the snapshot and stores the server plays, revision, and cursor", async () => {
+      const store = await openStoreWithPendingPlays();
+      const api = serve(() => json(snapshot));
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: api.fetch,
+      });
+
+      expect(outcome).toBe("complete");
+      expect(api.calls).toStrictEqual([{ method: "GET", url: `/api/games/${gameId}/snapshot` }]);
+      expect(await serverStateRow(store)).toStrictEqual({
+        gameId,
+        cursor: "opaque-cursor-3",
+        gameRevision: 3,
+        plays: [serverPlay],
+      });
+    });
+
+    it("leaves the local revisions and the pending commands unchanged", async () => {
+      const store = await openStoreWithPendingPlays();
+      const revisionsBefore = await store.database.revisions.toArray();
+      const pendingBefore = await store.listPendingEntries(gameId);
+      const api = serve(() => json(snapshot));
+
+      await syncServerState({ store, gameId, apiBaseUrl: "/api", fetch: api.fetch });
+
+      expect(await store.database.revisions.toArray()).toStrictEqual(revisionsBefore);
+      expect(await store.listPendingEntries(gameId)).toStrictEqual(pendingBefore);
+      expect(pendingBefore).toHaveLength(2);
+    });
+
+    it("stores nothing when the snapshot breaks the contract", async () => {
+      const store = await openStoreWithPendingPlays();
+      const { cursor: _cursor, ...withoutCursor } = snapshot;
+      const api = serve(() => json(withoutCursor));
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: api.fetch,
+      });
+
+      expect(outcome).toBe("stopped");
+      expect(await serverStateRow(store)).toBeUndefined();
+    });
+
+    it("stores nothing and stops when the network fails", async () => {
+      const store = await openStoreWithPendingPlays();
+      const api = serve(() => {
+        throw new TypeError("Failed to fetch");
+      });
+
+      const outcome = await syncServerState({
+        store,
+        gameId,
+        apiBaseUrl: "/api",
+        fetch: api.fetch,
+      });
+
+      expect(outcome).toBe("stopped");
+      expect(await serverStateRow(store)).toBeUndefined();
+    });
+  });
+
+  it("starts an existing local database, from before server state was stored, with a snapshot", async () => {
+    const databaseName = newDatabaseName();
+    const legacy = new Dexie(databaseName);
+    legacy.version(1).stores({
+      games: "gameId",
+      revisions: "[playId+revision], gameId",
+      outbox: "commandId, gameId",
+    });
+    const localPlay: PlayRevision = { ...serverPlay, playId: `${gameId}-play-1` };
+    const command: CaptureCommand = {
+      commandId: "cmd-0001",
+      schemaVersion: 1,
+      commandType: "save_play",
+      target: { gameId, playId: localPlay.playId },
+      diagnostics: { deviceId: "tablet-01", localSequence: 1 },
+      clientTimestamp: "2026-12-03T18:30:00.000Z",
+      expectedGameRevision: 1,
+      payload: { play: localPlay },
+    };
+    await legacy.table("games").put({ gameId, gamePackage });
+    await legacy
+      .table("revisions")
+      .add({ gameId, playId: localPlay.playId, revision: 1, play: localPlay });
+    await legacy.table("outbox").add({ commandId: "cmd-0001", gameId, localSequence: 1, command });
+    legacy.close();
+
+    const store = await openStore(databaseName);
+    const api = serve(() => json(snapshot));
+    const stateBefore = await serverStateRow(store);
+    await syncServerState({ store, gameId, apiBaseUrl: "/api", fetch: api.fetch });
+
+    expect(stateBefore).toBeUndefined();
+    expect(await store.listPendingCommands(gameId)).toStrictEqual([command]);
+    expect(await store.database.revisions.count()).toBe(1);
+    expect(api.calls).toHaveLength(1);
+    expect(await serverStateRow(store)).toMatchObject({ cursor: "opaque-cursor-3" });
+  });
+});

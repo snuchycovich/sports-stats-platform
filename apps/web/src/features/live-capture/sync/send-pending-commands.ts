@@ -1,7 +1,7 @@
 import type { CaptureStore } from "../dexie-capture-service";
 import { playRequestOf } from "./play-request";
-import type { PlayRequest } from "./play-request";
 import type { RunOutcome } from "./sync-controller";
+import { fetchOrUndefined } from "./transport";
 
 type Sender = {
   readonly store: CaptureStore;
@@ -10,29 +10,6 @@ type Sender = {
   readonly fetch: typeof fetch;
   /** Called when the run ends before every pending command was sent. */
   readonly onStop?: () => void;
-};
-
-/**
- * The response, or `undefined` when the request never completed. A browser reports a network
- * failure as a `TypeError`; any other error is not a transport failure and is thrown on.
- */
-const sendOrNothing = async (
-  send: typeof fetch,
-  url: string,
-  request: PlayRequest,
-): Promise<Response | undefined> => {
-  try {
-    return await send(url, {
-      method: request.method,
-      headers: request.headers,
-      body: request.body,
-    });
-  } catch (error) {
-    if (error instanceof TypeError) {
-      return undefined;
-    }
-    throw error;
-  }
 };
 
 /**
@@ -66,10 +43,10 @@ export const sendPendingCommands = async ({
     if (fixed === undefined) {
       await store.setCommandRequest(command.commandId, request);
     }
-    const response = await sendOrNothing(
+    const response = await fetchOrUndefined(
       send,
       `${apiBaseUrl.replace(/\/+$/, "")}${request.path}`,
-      request,
+      { method: request.method, headers: request.headers, body: request.body },
     );
     if (response === undefined) {
       onStop();
