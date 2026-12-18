@@ -1,4 +1,5 @@
-import { parseGameSnapshot } from "@stats/contracts";
+import { parseGameChanges, parseGameSnapshot } from "@stats/contracts";
+import type { PlayRevision } from "@stats/domain";
 import type { CaptureStore } from "../dexie-capture-service";
 import type { RunOutcome } from "./sync-controller";
 import { fetchOrUndefined } from "./transport";
@@ -19,10 +20,23 @@ const jsonOf = async (response: Response): Promise<unknown> => {
   }
 };
 
+const compare = (a: string, b: string): number => {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+};
+
+/** The plays of the server, in the order it keeps them: by order key, then by play ID. */
+const inServerOrder = (plays: Iterable<PlayRevision>): readonly PlayRevision[] =>
+  [...plays].sort((a, b) => compare(a.orderKey, b.orderKey) || compare(a.playId, b.playId));
+
 /**
  * Brings the server state of a game up to date. A game with no stored state starts from the
- * snapshot, which is validated with the shared contract before anything is written. Nothing is
- * stored when the request fails or the body is invalid, so the previous state stays whole.
+ * snapshot; one with a cursor reads the changes after it and applies them in game revision
+ * order. Both are validated with the shared contracts before anything is written, and the plays,
+ * revision, and cursor are stored in one write, so a request that fails, or a body that is
+ * invalid, leaves the previous state whole.
  * See docs/technical/synchronization.md, "Conflicts, ordering, and recovery".
  */
 export const syncServerState = async ({
@@ -31,22 +45,42 @@ export const syncServerState = async ({
   apiBaseUrl,
   fetch: send,
 }: ServerStateSync): Promise<RunOutcome> => {
-  if ((await store.getServerState(gameId)) !== undefined) {
-    return "complete";
-  }
+  const gameUrl = `${apiBaseUrl.replace(/\/+$/, "")}/games/${encodeURIComponent(gameId)}`;
+  const state = await store.getServerState(gameId);
   const response = await fetchOrUndefined(
     send,
-    `${apiBaseUrl.replace(/\/+$/, "")}/games/${encodeURIComponent(gameId)}/snapshot`,
+    state === undefined
+      ? `${gameUrl}/snapshot`
+      : `${gameUrl}/changes?after=${encodeURIComponent(state.cursor)}`,
     { method: "GET", headers: { accept: "application/json" } },
   );
   if (response === undefined || !response.ok) {
     return "stopped";
   }
-  const parsed = parseGameSnapshot(await jsonOf(response));
-  if (!parsed.ok || parsed.value.gameId !== gameId) {
+  const body = await jsonOf(response);
+  if (state === undefined) {
+    const parsed = parseGameSnapshot(body);
+    if (!parsed.ok || parsed.value.gameId !== gameId) {
+      return "stopped";
+    }
+    const { cursor, gameRevision, plays } = parsed.value;
+    await store.saveServerState({ gameId, cursor, gameRevision, plays });
+    return "complete";
+  }
+  const parsed = parseGameChanges(body);
+  if (!parsed.ok) {
     return "stopped";
   }
-  const { cursor, gameRevision, plays } = parsed.value;
-  await store.saveServerState({ gameId, cursor, gameRevision, plays });
+  const { changes, nextCursor, gameRevision } = parsed.value;
+  const current = new Map(state.plays.map((play) => [play.playId, play]));
+  for (const { play } of [...changes].sort((a, b) => a.gameRevision - b.gameRevision)) {
+    current.set(play.playId, play);
+  }
+  await store.saveServerState({
+    gameId,
+    cursor: nextCursor,
+    gameRevision,
+    plays: inServerOrder(current.values()),
+  });
   return "complete";
 };
