@@ -127,6 +127,13 @@ export type CaptureStore = {
   readonly getServerState: (gameId: string) => Promise<StoredServerState | undefined>;
   /** Replaces the server state of a game in one write. */
   readonly saveServerState: (state: StoredServerState) => Promise<void>;
+  /**
+   * Clears the gaps that the stored server state now covers, so their dependents can be sent. A
+   * gap is covered when the stored game revision, not one that a response merely reported,
+   * reaches its acknowledged revision. Nothing is cleared while a recovered change conflicts
+   * with a pending correction: the server holds a later revision of the play than it expected.
+   */
+  readonly resolveCoveredGaps: (gameId: string) => Promise<void>;
   /** Whether a write was acknowledged across a revision gap that has not been resolved. */
   readonly hasOpenGap: (gameId: string) => Promise<boolean>;
   /**
@@ -331,6 +338,34 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
     saveServerState: async (state) => {
       await database.serverState.put(state);
     },
+    resolveCoveredGaps: (gameId) =>
+      database.transaction("rw", database.outbox, database.serverState, async () => {
+        const state = await database.serverState.get(gameId);
+        if (state === undefined) {
+          return;
+        }
+        const rows = await database.outbox.where("gameId").equals(gameId).toArray();
+        const serverRevisions = new Map(state.plays.map((play) => [play.playId, play.revision]));
+        const conflicts = rows.some(
+          ({ acknowledgment, command }) =>
+            acknowledgment === undefined &&
+            command.commandType === "correct_play" &&
+            (serverRevisions.get(command.target.playId) ?? 0) > command.expectedPlayRevision,
+        );
+        if (conflicts) {
+          return;
+        }
+        for (const { commandId, acknowledgment } of rows) {
+          if (acknowledgment?.gap === true && acknowledgment.gameRevision <= state.gameRevision) {
+            await database.outbox.update(commandId, {
+              acknowledgment: {
+                status: acknowledgment.status,
+                gameRevision: acknowledgment.gameRevision,
+              },
+            });
+          }
+        }
+      }),
     hasOpenGap: async (gameId) =>
       (await database.outbox.where("gameId").equals(gameId).toArray()).some(
         ({ acknowledgment }) => acknowledgment?.gap === true,

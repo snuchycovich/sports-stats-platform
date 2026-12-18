@@ -56,6 +56,7 @@ const downloadSnapshot = async ({
   }
   const { cursor, gameRevision, plays } = parsed.value;
   await store.saveServerState({ gameId, cursor, gameRevision, plays });
+  await store.resolveCoveredGaps(gameId);
   return "complete";
 };
 
@@ -109,5 +110,6 @@ export const syncServerState = async ({
     gameRevision,
     plays: inServerOrder(current.values()),
   });
+  await store.resolveCoveredGaps(gameId);
   return "complete";
 };
