@@ -1,12 +1,15 @@
 import type { CaptureStore } from "../dexie-capture-service";
 import { playRequestOf } from "./play-request";
 import type { PlayRequest } from "./play-request";
+import type { RunOutcome } from "./sync-controller";
 
 type Sender = {
   readonly store: CaptureStore;
   readonly gameId: string;
   readonly apiBaseUrl: string;
   readonly fetch: typeof fetch;
+  /** Called when the run ends before every pending command was sent. */
+  readonly onStop?: () => void;
 };
 
 /**
@@ -50,8 +53,10 @@ export const sendPendingCommands = async ({
   gameId,
   apiBaseUrl,
   fetch: send,
+  onStop = () => {},
 }: Sender): Promise<void> => {
   if (await store.hasOpenGap(gameId)) {
+    onStop();
     return;
   }
   let verifiedRevision = await store.getVerifiedRevision(gameId);
@@ -67,10 +72,12 @@ export const sendPendingCommands = async ({
       request,
     );
     if (response === undefined) {
+      onStop();
       return;
     }
     const revision = Number(response.headers.get("x-game-revision"));
     if (!response.ok || !Number.isInteger(revision) || revision <= knownRevision) {
+      onStop();
       return;
     }
     if (revision > knownRevision + 1) {
@@ -79,6 +86,7 @@ export const sendPendingCommands = async ({
         gameRevision: revision,
         gap: true,
       });
+      onStop();
       return;
     }
     await store.acknowledgeCommand(command.commandId, {
@@ -87,4 +95,19 @@ export const sendPendingCommands = async ({
     });
     verifiedRevision = revision;
   }
+};
+
+/**
+ * Runs the sender and says how it ended: `"complete"` when every pending command it listed was
+ * sent, `"stopped"` when a transport failure, a revision gap, or a refusal ended it early.
+ */
+export const syncOutbox = async (sender: Omit<Sender, "onStop">): Promise<RunOutcome> => {
+  let stopped = false;
+  await sendPendingCommands({
+    ...sender,
+    onStop: () => {
+      stopped = true;
+    },
+  });
+  return stopped ? "stopped" : "complete";
 };
