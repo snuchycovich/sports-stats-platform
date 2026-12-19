@@ -36,5 +36,12 @@ const apiProxy = {
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker()],
   server: { proxy: apiProxy },
-  preview: { proxy: apiProxy },
+  preview: {
+    proxy: {
+      "/api": {
+        ...apiProxy["/api"],
+        target: process.env["API_PREVIEW_TARGET"] ?? apiProxy["/api"].target,
+      },
+    },
+  },
 });
