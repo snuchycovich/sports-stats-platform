@@ -273,8 +273,103 @@ describe("resolving an acknowledgment across a revision gap", () => {
       });
 
       await expectHeldBack(store);
-      expect(await store.listPendingEntries(gameId)).toStrictEqual(pendingBefore);
-      expect(await pendingIds(store)).toStrictEqual(["cmd-0002", "cmd-0003"]);
+      expect(await store.listPendingEntries(gameId)).toStrictEqual(
+        pendingBefore.filter(({ command }) => command.commandId === "cmd-0003"),
+      );
+      expect(await pendingIds(store)).toStrictEqual(["cmd-0003"]);
     });
+  });
+});
+
+describe("a recovered change that conflicts with a pending correction", () => {
+  const openStoreWithCorrection = (): Promise<CaptureStore> =>
+    openStoreWithAcknowledgmentAcrossGap(async (service) => {
+      await service.savePlay(rushDraft(4));
+      await service.correctPlay(`${gameId}-play-1`, rushDraft(9), "Wrong yardage");
+      await service.savePlay(rushDraft(2));
+    });
+
+  /** The server holds the first play at revision 2: another device corrected it. */
+  const correctedElsewhere = async (store: CaptureStore): Promise<PlayRevision> => ({
+    ...(await playOfCommand(store, "cmd-0001")),
+    revision: 2,
+    observation: {
+      family: "rush",
+      outcome: "rush",
+      period: 1,
+      segments: [
+        { kind: "rush", ballCarrier: { kind: "identified", playerId: "home-22" }, yards: 5 },
+      ],
+    },
+  });
+
+  const recover = async (store: CaptureStore, serverPlay: PlayRevision): Promise<void> => {
+    const ownPlay = await playOfCommand(store, "cmd-0001");
+    const changes = changesResponse(
+      [
+        { gameRevision: 2, play: otherDevicePlay },
+        { gameRevision: 3, play: ownPlay },
+        { gameRevision: 4, play: serverPlay },
+      ],
+      4,
+    );
+    await syncServerState({
+      store,
+      gameId,
+      apiBaseUrl: "/api",
+      fetch: createApi([], changes).fetch,
+    });
+  };
+
+  it("is recorded as a conflict with the proposal and the server's current play, and leaves the pending queue", async () => {
+    const store = await openStoreWithCorrection();
+    const serverPlay = await correctedElsewhere(store);
+    const proposal = (await store.listPendingEntries(gameId)).find(
+      ({ command }) => command.commandId === "cmd-0002",
+    )?.command;
+
+    await recover(store, serverPlay);
+
+    expect(await store.listConflicts(gameId)).toStrictEqual([
+      {
+        command: proposal,
+        conflict: {
+          kind: "conflict",
+          error: {
+            code: "stale_revision",
+            message: expect.stringMatching(/.+/),
+            current: serverPlay,
+          },
+        },
+      },
+    ]);
+    expect(await store.hasOpenConflict(gameId)).toBe(true);
+    expect(await pendingIds(store)).toStrictEqual(["cmd-0003"]);
+    expect(await store.listSyncStates(gameId)).toStrictEqual({
+      [`${gameId}-play-1`]: "conflict",
+      [`${gameId}-play-3`]: "local",
+    });
+  });
+
+  it("is recorded once, and neither it nor its dependents are sent by a later run or a repeated recovery", async () => {
+    const store = await openStoreWithCorrection();
+    await recover(store, await correctedElsewhere(store));
+    const conflictsBefore = await store.listConflicts(gameId);
+    const attempt = createApi([4, 5]);
+
+    await sendPendingCommands({ store, gameId, apiBaseUrl: "/api", fetch: attempt.fetch });
+    await syncServerState({
+      store,
+      gameId,
+      apiBaseUrl: "/api",
+      fetch: createApi(
+        [],
+        changesResponse([{ gameRevision: 4, play: await correctedElsewhere(store) }], 4),
+      ).fetch,
+    });
+
+    expect(attempt.requests).toStrictEqual([]);
+    expect(await store.listConflicts(gameId)).toStrictEqual(conflictsBefore);
+    expect(await pendingIds(store)).toStrictEqual(["cmd-0003"]);
   });
 });

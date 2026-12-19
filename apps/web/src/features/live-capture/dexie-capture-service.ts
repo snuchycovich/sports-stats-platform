@@ -12,6 +12,7 @@ import type { Table } from "dexie";
 import { correctedRevision, newPlayRevision } from "./capture-service";
 import type { CaptureService, RevisionEntry } from "./capture-service";
 import type { PlayRequest } from "./sync/play-request";
+import { staleCorrectionOf } from "./sync/stale-correction";
 import type { SyncState } from "./sync/sync-status";
 
 /** Whether live capture is still active; it is separate from the validation of the results. */
@@ -134,7 +135,7 @@ export type CaptureStore = {
   readonly getCaptureStatus: (gameId: string) => Promise<CaptureStatus | undefined>;
   /** Ends live capture; revisions and pending commands are kept, and review stays available. */
   readonly closeCapture: (gameId: string) => Promise<CloseResult>;
-  /** The unique uncertain plays, counting each pending command's target play. */
+  /** The unique uncertain plays; a play counts while its latest command is not acknowledged. */
   readonly getUncertaintySummary: (gameId: string) => Promise<UncertaintySummary>;
   /** Commands not yet acknowledged, in causal (local sequence) order. */
   readonly listPendingCommands: (gameId: string) => Promise<readonly CaptureCommand[]>;
@@ -245,12 +246,37 @@ const createService = async (
     return { ok: true };
   };
 
-  const envelope = (playId: string) => ({
+  /**
+   * The first revision of a new play. Its number is the count of revisions known on this device
+   * plus one, moved on while the ID is taken by a play of this device or by one the server
+   * holds, read now because the server state changes while the capture is open.
+   */
+  const newPlay = async (observation: PlayRevision["observation"]): Promise<PlayRevision> => {
+    const taken = new Set(history.map(({ playId }) => playId));
+    for (const { playId } of (await database.serverState.get(gameId))?.plays ?? []) {
+      taken.add(playId);
+    }
+    let play = newPlayRevision(gameId, history.length + 1, observation);
+    for (let sequence = history.length + 2; taken.has(play.playId); sequence += 1) {
+      play = newPlayRevision(gameId, sequence, observation);
+    }
+    return play;
+  };
+
+  /**
+   * The game revision a new command builds on: the one of the server state that the device has
+   * caught up to, when that is newer than the prepared package. It is read when the command is
+   * captured, so commands captured earlier keep the revision they were captured at.
+   */
+  const envelope = async (playId: string) => ({
     commandId: options.newCommandId(),
     target: { gameId, playId },
     diagnostics: { deviceId: options.deviceId, localSequence },
     clientTimestamp: options.now(),
-    expectedGameRevision: gameRevision,
+    expectedGameRevision: Math.max(
+      gameRevision,
+      (await database.serverState.get(gameId))?.gameRevision ?? 0,
+    ),
   });
 
   return {
@@ -262,9 +288,9 @@ const createService = async (
       if (!result.ok) {
         return result;
       }
-      const play = newPlayRevision(gameId, history.length + 1, result.observation);
+      const play = await newPlay(result.observation);
       return commit(play, undefined, {
-        ...envelope(play.playId),
+        ...(await envelope(play.playId)),
         schemaVersion: 1,
         commandType: "save_play",
         payload: { play },
@@ -285,7 +311,7 @@ const createService = async (
       }
       const corrected = correctedRevision(play, result.observation);
       return commit(corrected, trimmedReason, {
-        ...envelope(playId),
+        ...(await envelope(playId)),
         schemaVersion: 1,
         commandType: "correct_play",
         expectedPlayRevision: play.revision,
@@ -311,6 +337,22 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
   await database.open();
 
   const loadGamePackage = async (gameId: string) => (await database.games.get(gameId))?.gamePackage;
+
+  /** The sync state of each play that has a command, from its latest command. */
+  const syncStatesOf = async (gameId: string): Promise<Readonly<Record<string, SyncState>>> => {
+    const rows = await database.outbox.where("gameId").equals(gameId).sortBy("localSequence");
+    return Object.fromEntries(
+      rows.map(({ command, request, acknowledgment, conflict }): [string, SyncState] => {
+        if (conflict !== undefined) {
+          return [command.target.playId, "conflict"];
+        }
+        if (acknowledgment !== undefined) {
+          return [command.target.playId, "synced"];
+        }
+        return [command.target.playId, request === undefined ? "local" : "pending"];
+      }),
+    );
+  };
 
   /** Commands the server has not accepted yet, in causal (local sequence) order. */
   const pendingRows = async (gameId: string) =>
@@ -357,14 +399,11 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       }
       const rows = await database.revisions.where("gameId").equals(gameId).toArray();
       const plays = selectCurrentPlays(rows.map(({ play }) => play));
-      const pending = await database.outbox.where("gameId").equals(gameId).toArray();
+      const states = await syncStatesOf(gameId);
       return summarizeUncertainty({
         plays,
         issues: calculateGame({ setup: gamePackage.setup, plays }, ruleset).issues,
-        deliveryStates: pending.map(({ command }) => ({
-          playId: command.target.playId,
-          status: "pending",
-        })),
+        deliveryStates: Object.entries(states).map(([playId, status]) => ({ playId, status })),
       });
     },
     listPendingCommands: async (gameId) =>
@@ -384,14 +423,21 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
           return;
         }
         const rows = await database.outbox.where("gameId").equals(gameId).toArray();
-        const serverRevisions = new Map(state.plays.map((play) => [play.playId, play.revision]));
-        const conflicts = rows.some(
-          ({ acknowledgment, command }) =>
-            acknowledgment === undefined &&
-            command.commandType === "correct_play" &&
-            (serverRevisions.get(command.target.playId) ?? 0) > command.expectedPlayRevision,
-        );
-        if (conflicts) {
+        const serverPlays = new Map(state.plays.map((play) => [play.playId, play]));
+        let blocked = rows.some(({ conflict }) => conflict !== undefined);
+        for (const { commandId, acknowledgment, conflict, request, command } of rows) {
+          // A correction that was never sent and now builds on an outdated play becomes a
+          // conflict. A command that was sent has its request replayed, and the server decides.
+          const stale =
+            acknowledgment === undefined && conflict === undefined && request === undefined
+              ? staleCorrectionOf(command, serverPlays)
+              : undefined;
+          if (stale !== undefined) {
+            await database.outbox.update(commandId, { conflict: stale });
+            blocked = true;
+          }
+        }
+        if (blocked) {
           return;
         }
         for (const { commandId, acknowledgment } of rows) {
@@ -416,20 +462,7 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
       (await database.outbox.where("gameId").equals(gameId).toArray()).some(
         ({ conflict }) => conflict !== undefined,
       ),
-    listSyncStates: async (gameId) => {
-      const rows = await database.outbox.where("gameId").equals(gameId).sortBy("localSequence");
-      return Object.fromEntries(
-        rows.map(({ command, request, acknowledgment, conflict }): [string, SyncState] => {
-          if (conflict !== undefined) {
-            return [command.target.playId, "conflict"];
-          }
-          if (acknowledgment !== undefined) {
-            return [command.target.playId, "synced"];
-          }
-          return [command.target.playId, request === undefined ? "local" : "pending"];
-        }),
-      );
-    },
+    listSyncStates: syncStatesOf,
     hasOpenGap: async (gameId) =>
       (await database.outbox.where("gameId").equals(gameId).toArray()).some(
         ({ acknowledgment }) => acknowledgment?.gap === true,

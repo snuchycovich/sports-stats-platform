@@ -86,6 +86,7 @@ export const restoreCapture = async (
               events: sync.events,
               onError: sync.onError,
               onSettled,
+              gameId,
             });
     return {
       game: { ...game, output },

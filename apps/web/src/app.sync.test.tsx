@@ -2,10 +2,21 @@ import "fake-indexeddb/auto";
 import type { GamePackage } from "@stats/contracts";
 import type { PlayDraft } from "@stats/domain";
 import { referenceGameSetup } from "@stats/test-fixtures";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openCaptureStore } from "./features/live-capture";
+
+// The whole app runs in these tests; give each wait room when the suites run in parallel.
+configure({ asyncUtilTimeout: 5000 });
 
 const LOCAL_DATABASE = "statika-capture";
 const { gameId } = referenceGameSetup;

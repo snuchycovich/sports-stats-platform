@@ -1,7 +1,7 @@
 import type { CaptureCommand } from "@stats/contracts";
-import type { PlayRevision } from "@stats/domain";
 import type { CaptureStore } from "../dexie-capture-service";
 import { playRequestOf } from "./play-request";
+import { staleCorrectionOf } from "./stale-correction";
 import type { RunOutcome } from "./sync-controller";
 import { syncServerState } from "./sync-server-state";
 import { fetchOrUndefined } from "./transport";
@@ -83,18 +83,15 @@ const settle = async (
   return gap ? undefined : revision;
 };
 
-/** The server's play when it is a later revision than the correction expected. */
-const staleServerPlayOf = (
-  command: CaptureCommand,
-  serverPlays: ReadonlyMap<string, PlayRevision>,
-): PlayRevision | undefined => {
-  if (command.commandType !== "correct_play") {
-    return undefined;
-  }
-  const serverPlay = serverPlays.get(command.target.playId);
-  return serverPlay !== undefined && serverPlay.revision > command.expectedPlayRevision
-    ? serverPlay
-    : undefined;
+/** The causal position of the earliest command kept as a conflict, if there is one. */
+const firstConflictSequence = async (
+  store: CaptureStore,
+  gameId: string,
+): Promise<number | undefined> => {
+  const sequences = (await store.listConflicts(gameId)).map(
+    ({ command }) => command.diagnostics.localSequence,
+  );
+  return sequences.length === 0 ? undefined : Math.min(...sequences);
 };
 
 /**
@@ -117,10 +114,12 @@ export const sendPendingCommands = async ({
   fetch: send,
   onStop = () => {},
 }: Sender): Promise<void> => {
-  if ((await store.hasOpenGap(gameId)) || (await store.hasOpenConflict(gameId))) {
+  if (await store.hasOpenGap(gameId)) {
     onStop();
     return;
   }
+  // Commands before a conflict do not depend on it and are still sent; everything after waits.
+  const firstConflict = await firstConflictSequence(store, gameId);
   let verifiedRevision = await store.getVerifiedRevision(gameId);
   const serverPlays = new Map(
     ((await store.getServerState(gameId))?.plays ?? []).map((play) => [play.playId, play]),
@@ -130,17 +129,13 @@ export const sendPendingCommands = async ({
     // its play. The proposal is kept as it is, with the server's play as the explanation, and
     // the commands that follow it wait. A command that was sent has its request replayed, and
     // the server resolves its key.
-    const stale = fixed === undefined ? staleServerPlayOf(command, serverPlays) : undefined;
+    if (firstConflict !== undefined && command.diagnostics.localSequence > firstConflict) {
+      onStop();
+      return;
+    }
+    const stale = fixed === undefined ? staleCorrectionOf(command, serverPlays) : undefined;
     if (stale !== undefined) {
-      await store.recordConflict(command.commandId, {
-        kind: "conflict",
-        error: {
-          code: "stale_revision",
-          message:
-            "The play has a newer revision on the server than the one this change builds on.",
-          current: stale,
-        },
-      });
+      await store.recordConflict(command.commandId, stale);
       onStop();
       return;
     }

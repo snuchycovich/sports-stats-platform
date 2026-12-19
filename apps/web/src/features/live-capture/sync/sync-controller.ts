@@ -15,18 +15,71 @@ type SyncControllerOptions = {
   readonly onError: (error: unknown) => void;
   /** Called after every run, however it ended, so that what it changed can be shown. */
   readonly onSettled?: () => void;
+  /**
+   * The game being synchronized. Controllers of the same game share one active run, so leaving
+   * a game and opening it again cannot overlap runs. Without it, the controller is on its own.
+   */
+  readonly gameId?: string;
 };
 
 export type SyncController = {
   /** Starts a run, or joins the active one, and resolves when it has finished. */
   readonly retry: () => Promise<void>;
-  /** Removes the listeners; the controller starts no run afterwards. */
+  /** Removes the listeners and drops what it queued; a run already in flight finishes. */
   readonly stop: () => void;
+};
+
+/** What a controller lends to the run it starts: how to run, and where to report. */
+type Owner = {
+  readonly run: () => Promise<RunOutcome>;
+  readonly onError: (error: unknown) => void;
+  readonly onSettled: () => void;
+  readonly isStopped: () => boolean;
+};
+
+/** The runs of one game: the active one, and the follow-up that a trigger queued behind it. */
+type GameRuns = { active?: Promise<void>; followUp?: Owner };
+
+const gamesInProgress = new Map<string, GameRuns>();
+
+const runsOf = (gameId: string | undefined): GameRuns => {
+  if (gameId === undefined) {
+    return {};
+  }
+  const known = gamesInProgress.get(gameId);
+  if (known !== undefined) {
+    return known;
+  }
+  const created: GameRuns = {};
+  gamesInProgress.set(gameId, created);
+  return created;
+};
+
+const startRun = (runs: GameRuns, owner: Owner): Promise<void> => {
+  const current = owner
+    .run()
+    .catch((error: unknown): RunOutcome => {
+      owner.onError(error);
+      return "stopped";
+    })
+    .then((outcome) => {
+      delete runs.active;
+      if (!owner.isStopped()) {
+        owner.onSettled();
+      }
+      const queued = runs.followUp;
+      delete runs.followUp;
+      if (outcome === "complete" && queued !== undefined) {
+        void startRun(runs, queued);
+      }
+    });
+  runs.active = current;
+  return current;
 };
 
 /**
  * Runs a sync of one game when the browser comes back online, when the document becomes
- * visible, and on an explicit retry, with one active run at a time. A trigger during a run joins
+ * visible, and on an explicit retry, with one active run per game. A trigger during a run joins
  * it and queues a single follow-up, however many triggers arrive; the follow-up starts only if
  * the run ended `"complete"`, so a transport failure, a revision gap, or a refusal is respected.
  * See docs/technical/synchronization.md, "Local-first flow".
@@ -36,35 +89,21 @@ export const startSyncController = ({
   events,
   onError,
   onSettled = () => {},
+  gameId,
 }: SyncControllerOptions): SyncController => {
-  let active: Promise<void> | undefined;
-  let followUpQueued = false;
-
-  const start = (): Promise<void> => {
-    const current = run()
-      .catch((error: unknown): RunOutcome => {
-        onError(error);
-        return "stopped";
-      })
-      .then((outcome) => {
-        active = undefined;
-        onSettled();
-        const queued = followUpQueued;
-        followUpQueued = false;
-        if (outcome === "complete" && queued) {
-          void start();
-        }
-      });
-    active = current;
-    return current;
-  };
+  const runs = runsOf(gameId);
+  let stopped = false;
+  const owner: Owner = { run, onError, onSettled, isStopped: () => stopped };
 
   const trigger = (): Promise<void> => {
-    if (active === undefined) {
-      return start();
+    if (stopped) {
+      return Promise.resolve();
     }
-    followUpQueued = true;
-    return active;
+    if (runs.active === undefined) {
+      return startRun(runs, owner);
+    }
+    runs.followUp = owner;
+    return runs.active;
   };
 
   const onOnline = (): void => {
@@ -81,6 +120,10 @@ export const startSyncController = ({
   return {
     retry: trigger,
     stop: () => {
+      stopped = true;
+      if (runs.followUp === owner) {
+        delete runs.followUp;
+      }
       events.window.removeEventListener("online", onOnline);
       events.document.removeEventListener("visibilitychange", onVisibilityChange);
     },
