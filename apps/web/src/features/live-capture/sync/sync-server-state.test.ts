@@ -162,6 +162,18 @@ describe("syncServerState", () => {
       expect(await serverStateRow(store)).toBeUndefined();
     });
 
+    it("stores nothing when a snapshot includes a play from another game", async () => {
+      const store = await openStoreWithPendingPlays();
+      const api = serve(() =>
+        json({ ...snapshot, plays: [...snapshot.plays, { ...serverPlay, gameId: "other-game" }] }),
+      );
+
+      expect(await syncServerState({ store, gameId, apiBaseUrl: "/api", fetch: api.fetch })).toBe(
+        "stopped",
+      );
+      expect(await serverStateRow(store)).toBeUndefined();
+    });
+
     it("stores nothing and stops when the network fails", async () => {
       const store = await openStoreWithPendingPlays();
       const api = serve(() => {
@@ -304,6 +316,37 @@ describe("syncServerState", () => {
       });
 
       expect(outcome).toBe("stopped");
+      expect(await serverStateRow(store)).toStrictEqual(copyOf(storedState));
+    });
+
+    it.each([
+      {
+        name: "the first revision is missing",
+        body: { ...changes, changes: changes.changes.slice(1) },
+      },
+      {
+        name: "the last revision is missing",
+        body: { ...changes, changes: changes.changes.slice(0, 1) },
+      },
+      { name: "an empty response reports a newer revision", body: { ...changes, changes: [] } },
+      {
+        name: "a change belongs to another game",
+        body: {
+          ...changes,
+          changes: changes.changes.map((change) =>
+            change.gameRevision === 5
+              ? { ...change, play: { ...change.play, gameId: "other-game" } }
+              : change,
+          ),
+        },
+      },
+    ])("keeps the previous state and cursor when $name", async ({ body }) => {
+      const store = await openStoreWithServerState(storedState);
+      const api = serve(() => json(body));
+
+      expect(await syncServerState({ store, gameId, apiBaseUrl: "/api", fetch: api.fetch })).toBe(
+        "stopped",
+      );
       expect(await serverStateRow(store)).toStrictEqual(copyOf(storedState));
     });
 

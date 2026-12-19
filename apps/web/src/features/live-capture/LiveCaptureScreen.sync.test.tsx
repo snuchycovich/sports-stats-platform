@@ -76,6 +76,54 @@ describe("the plays on screen while the game synchronizes", () => {
 
     await waitFor(() => expect(recentPlays().getAllByRole("listitem")).toHaveLength(2));
   });
+
+  it("warns the operator and resets a draft when sync updates the play being reviewed", async () => {
+    let plays: readonly PlayRevision[] = [firstPlay];
+    const updated: PlayRevision = {
+      ...firstPlay,
+      revision: firstPlay.revision + 1,
+      observation: {
+        family: "rush",
+        outcome: "rush",
+        period: 1,
+        segments: [
+          { kind: "rush", ballCarrier: { kind: "identified", playerId: "home-22" }, yards: 19 },
+        ],
+      },
+    };
+    const service: CaptureService = {
+      ...createInMemoryCaptureService(referenceGameSetup, PROTOTYPE_RULESET),
+      listPlays: async () => plays,
+      getProjection: async () =>
+        calculateGame({ setup: referenceGameSetup, plays }, PROTOTYPE_RULESET),
+    };
+    const { sync, notify } = syncProp();
+    render(
+      <LiveCaptureScreen
+        game={gameWith(plays)}
+        captureService={service}
+        initialPlays={plays}
+        sync={sync}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Review play 1" }));
+    fireEvent.change(screen.getByLabelText("Rushing yards"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Correction reason"), { target: { value: "Wrong" } });
+
+    plays = [updated];
+    await act(async () => {
+      notify();
+    });
+
+    expect(recentPlays().getByText(/19 yards/)).toBeTruthy();
+    expect(screen.getByLabelText("Rushing yards")).toHaveProperty("value", "19");
+    expect(screen.getByLabelText("Correction reason")).toHaveProperty("value", "");
+    expect(
+      await screen.findByText(
+        "This play changed since you opened it. Review its latest revision, then correct it again.",
+      ),
+    ).toBeTruthy();
+  });
 });
 
 describe("a correction that the service refuses because the play changed", () => {

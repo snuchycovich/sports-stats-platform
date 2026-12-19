@@ -29,7 +29,7 @@ export type RestoredCapture = {
    * pending commands. The caller stops the handle when the game is left. It is available while
    * the game is open in live capture and in Review Mode.
    */
-  readonly startSync?: (onSettled: () => void) => SyncController;
+  readonly startSync?: (onUpdate: () => void) => SyncController;
   /** The sync state of each play, and why a play conflicts; it follows the local database. */
   readonly readSyncStatus?: () => Promise<SyncStatus>;
   /** The sync state when the game was opened, so that the screen shows it from its first render. */
@@ -79,19 +79,19 @@ export const restoreCapture = async (
     const startSync =
       sync === undefined
         ? undefined
-        : (onSettled: () => void) =>
+        : (onUpdate: () => void) =>
             startSyncController({
-              run: () =>
+              run: (onProgress) =>
                 syncOutbox({
                   store,
                   gameId,
                   apiBaseUrl: sync.apiBaseUrl,
                   fetch: sync.fetch,
-                  onProgress: onSettled,
+                  onProgress,
                 }),
               events: sync.events,
               onError: sync.onError,
-              onSettled,
+              onUpdate,
               gameId,
             });
     return {

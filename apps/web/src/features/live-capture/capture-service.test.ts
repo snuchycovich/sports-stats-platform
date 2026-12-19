@@ -120,8 +120,8 @@ describe("CaptureService corrections and revision history", () => {
     (await service.listRevisions(playId)).map(({ revision }) => revision);
 
   it("declares the reason and history operations", () => {
-    expectTypeOf<CaptureService["correctPlay"]>().parameters.toEqualTypeOf<
-      [playId: string, draft: PlayDraft, reason: string]
+    expectTypeOf<CaptureService["correctPlay"]>().parameters.branded.toEqualTypeOf<
+      [playId: string, draft: PlayDraft, reason: string, expectedRevision?: number]
     >();
     expectTypeOf<CaptureService["listRevisions"]>().parameters.toEqualTypeOf<[playId: string]>();
     expectTypeOf<CaptureService["listRevisions"]>().returns.resolves.toExtend<

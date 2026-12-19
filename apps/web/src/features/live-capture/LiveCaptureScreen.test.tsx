@@ -1265,6 +1265,7 @@ describe("LiveCaptureScreen review and correction", () => {
         yards: 9,
       },
       expect.stringMatching(/^\s*Identified the runner\s*$/),
+      original?.revision,
     );
     await waitFor(() => {
       expect(recentRows()).toHaveLength(1);

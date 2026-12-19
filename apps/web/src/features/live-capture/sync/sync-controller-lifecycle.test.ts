@@ -92,6 +92,31 @@ describe("controllers of the same game", () => {
     expect(mostRunning).toBe(1);
   });
 
+  it("keeps a follow-up requested by a live controller when another requester stops", async () => {
+    const active = deferred();
+    const first = vi
+      .fn<() => Promise<RunOutcome>>(async () => "complete")
+      .mockReturnValueOnce(active.promise);
+    const second = vi.fn<() => Promise<RunOutcome>>(async () => "complete");
+    const live = startSyncController(options(first, "queued-follow-up"));
+    const leaving = startSyncController(options(second, "queued-follow-up"));
+
+    try {
+      const current = live.retry();
+      void live.retry();
+      void leaving.retry();
+      leaving.stop();
+      active.resolve("complete");
+      await current;
+
+      expect(first).toHaveBeenCalledTimes(2);
+      expect(second).not.toHaveBeenCalled();
+    } finally {
+      live.stop();
+      leaving.stop();
+    }
+  });
+
   it("do not wait for the runs of another game", async () => {
     const active = deferred();
     const first = vi.fn<() => Promise<RunOutcome>>(() => active.promise);

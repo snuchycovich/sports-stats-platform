@@ -140,4 +140,31 @@ describe("the sync state of a play while its request is in flight", () => {
     api.release();
     await waitFor(() => expect(within(rows()[1] as HTMLElement).getByText("Synced")).toBeTruthy());
   }, 15_000);
+
+  it("refreshes a reopened game when its existing sync run finishes without a new trigger", async () => {
+    await seedPendingPlays(1);
+    const api = serveApi(1);
+    await openPage();
+    await comeOnline();
+
+    try {
+      await waitFor(() =>
+        expect(within(rows()[0] as HTMLElement).getByText("Pending")).toBeTruthy(),
+      );
+      cleanup();
+      const { App } = await import("./app");
+      render(<App />);
+      await screen.findByRole("button", { name: "Rush" });
+      expect(within(rows()[0] as HTMLElement).getByText("Pending")).toBeTruthy();
+
+      api.release();
+
+      await waitFor(() =>
+        expect(within(rows()[0] as HTMLElement).getByText("Synced")).toBeTruthy(),
+      );
+      expect(api.requests()).toBe(1);
+    } finally {
+      api.release();
+    }
+  }, 15_000);
 });

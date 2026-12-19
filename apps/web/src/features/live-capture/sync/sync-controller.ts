@@ -9,12 +9,12 @@ export type SyncEvents = {
 
 type SyncControllerOptions = {
   /** One sync run of one game. */
-  readonly run: () => Promise<RunOutcome>;
+  readonly run: (onProgress: () => void) => Promise<RunOutcome>;
   readonly events: SyncEvents;
   /** Receives the error of a run that failed; a failed run never stops the controller. */
   readonly onError: (error: unknown) => void;
-  /** Called after every run, however it ended, so that what it changed can be shown. */
-  readonly onSettled?: () => void;
+  /** Called as a run progresses and when it ends, even if another controller started it. */
+  readonly onUpdate?: () => void;
   /**
    * The game being synchronized. Controllers of the same game share one active run, so leaving
    * a game and opening it again cannot overlap runs. Without it, the controller is on its own.
@@ -31,44 +31,51 @@ export type SyncController = {
 
 /** What a controller lends to the run it starts: how to run, and where to report. */
 type Owner = {
-  readonly run: () => Promise<RunOutcome>;
+  readonly run: SyncControllerOptions["run"];
   readonly onError: (error: unknown) => void;
-  readonly onSettled: () => void;
-  readonly isStopped: () => boolean;
 };
 
-/** The runs of one game: the active one, and the follow-up that a trigger queued behind it. */
-type GameRuns = { active?: Promise<void>; followUp?: Owner };
+/** The active run and the controllers requesting its single follow-up. */
+type GameRuns = {
+  active?: Promise<void>;
+  readonly followUp: Set<Owner>;
+  readonly listeners: Set<() => void>;
+};
 
 const gamesInProgress = new Map<string, GameRuns>();
 
+const createRuns = (): GameRuns => ({ followUp: new Set(), listeners: new Set() });
+
 const runsOf = (gameId: string | undefined): GameRuns => {
   if (gameId === undefined) {
-    return {};
+    return createRuns();
   }
   const known = gamesInProgress.get(gameId);
   if (known !== undefined) {
     return known;
   }
-  const created: GameRuns = {};
+  const created = createRuns();
   gamesInProgress.set(gameId, created);
   return created;
 };
 
 const startRun = (runs: GameRuns, owner: Owner): Promise<void> => {
+  const notify = (): void => {
+    for (const listener of runs.listeners) {
+      listener();
+    }
+  };
   const current = owner
-    .run()
+    .run(notify)
     .catch((error: unknown): RunOutcome => {
       owner.onError(error);
       return "stopped";
     })
     .then((outcome) => {
+      notify();
       delete runs.active;
-      if (!owner.isStopped()) {
-        owner.onSettled();
-      }
-      const queued = runs.followUp;
-      delete runs.followUp;
+      const queued = [...runs.followUp].at(-1);
+      runs.followUp.clear();
       if (outcome === "complete" && queued !== undefined) {
         void startRun(runs, queued);
       }
@@ -88,12 +95,16 @@ export const startSyncController = ({
   run,
   events,
   onError,
-  onSettled = () => {},
+  onUpdate,
   gameId,
 }: SyncControllerOptions): SyncController => {
   const runs = runsOf(gameId);
   let stopped = false;
-  const owner: Owner = { run, onError, onSettled, isStopped: () => stopped };
+  const owner: Owner = { run, onError };
+  const listener = (): void => {
+    onUpdate?.();
+  };
+  runs.listeners.add(listener);
 
   const trigger = (): Promise<void> => {
     if (stopped) {
@@ -102,7 +113,8 @@ export const startSyncController = ({
     if (runs.active === undefined) {
       return startRun(runs, owner);
     }
-    runs.followUp = owner;
+    runs.followUp.delete(owner);
+    runs.followUp.add(owner);
     return runs.active;
   };
 
@@ -121,9 +133,8 @@ export const startSyncController = ({
     retry: trigger,
     stop: () => {
       stopped = true;
-      if (runs.followUp === owner) {
-        delete runs.followUp;
-      }
+      runs.followUp.delete(owner);
+      runs.listeners.delete(listener);
       events.window.removeEventListener("online", onOnline);
       events.document.removeEventListener("visibilitychange", onVisibilityChange);
     },

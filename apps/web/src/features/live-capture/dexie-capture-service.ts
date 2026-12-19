@@ -254,28 +254,26 @@ const createService = async (
     };
   };
 
-  let state = await readState();
-  let projection = calculateGame({ setup, plays: state.current }, ruleset);
-  // What the operator last saw: a correction is built on this, never on a revision they have not.
-  let shown = state;
+  // Keep the last listed plays and the operator's own writes as the basis for corrections.
+  let shown = (await readState()).current;
 
-  const reload = async (): Promise<GameState> => {
-    state = await readState();
-    projection = calculateGame({ setup, plays: state.current }, ruleset);
-    return state;
-  };
-
-  /**
-   * The first revision of a new play. Its number is the count of revisions known plus one,
-   * moved on while the ID is taken by a play of this device or by one the server holds.
-   */
+  /** Appends after the last known play without reusing a local or server play ID. */
   const newPlay = (known: GameState, observation: PlayRevision["observation"]): PlayRevision => {
-    const taken = new Set(known.history.map(({ playId }) => playId));
-    let play = newPlayRevision(gameId, known.history.length + 1, observation);
-    for (let sequence = known.history.length + 2; taken.has(play.playId); sequence += 1) {
-      play = newPlayRevision(gameId, sequence, observation);
+    const prefix = `${gameId}-play-`;
+    let highest = known.history.length;
+    for (const { playId } of known.history) {
+      if (playId.startsWith(prefix)) {
+        const sequence = Number(playId.slice(prefix.length));
+        if (Number.isSafeInteger(sequence)) {
+          highest = Math.max(highest, sequence);
+        }
+      }
     }
-    return play;
+    const play = newPlayRevision(gameId, highest + 1, observation);
+    const last = known.current.at(-1);
+    return last === undefined || play.orderKey > last.orderKey
+      ? play
+      : { ...play, orderKey: `${last.orderKey}~` };
   };
 
   /**
@@ -293,9 +291,9 @@ const createService = async (
 
   /** Plans a write from the state read inside its transaction, then writes it. */
   const write = async (plan: (known: GameState) => Planned): Promise<WriteResult | Rejection> => {
-    let rejected: Rejection | undefined;
+    let committed: Planned;
     try {
-      await database.transaction(
+      committed = await database.transaction(
         "rw",
         database.revisions,
         database.outbox,
@@ -303,8 +301,7 @@ const createService = async (
         async () => {
           const planned = plan(await readState());
           if (planned.kind === "reject") {
-            rejected = { ok: false, code: planned.code };
-            return;
+            return planned;
           }
           const { play, reason, command } = planned;
           await database.revisions.add({
@@ -320,15 +317,16 @@ const createService = async (
             localSequence: command.diagnostics.localSequence,
             command,
           });
+          return planned;
         },
       );
     } catch {
       return { ok: false, code: "write_failed" };
     }
-    if (rejected !== undefined) {
-      return rejected;
+    if (committed.kind === "reject") {
+      return { ok: false, code: committed.code };
     }
-    shown = await reload();
+    shown = selectCurrentPlays([...shown, committed.play]);
     return { ok: true };
   };
 
@@ -356,7 +354,7 @@ const createService = async (
       });
       return written.ok ? written : { ok: false, code: "write_failed" };
     },
-    correctPlay: async (playId, draft, reason) => {
+    correctPlay: async (playId, draft, reason, expectedRevision) => {
       const trimmedReason = reason.trim();
       if (trimmedReason === "") {
         return { ok: false, code: "reason_required" };
@@ -370,8 +368,9 @@ const createService = async (
         if (play === undefined) {
           return { kind: "reject", code: "play_not_found" };
         }
-        const seen = shown.current.find((candidate) => candidate.playId === playId);
-        if (seen !== undefined && seen.revision !== play.revision) {
+        const seen =
+          expectedRevision ?? shown.find((candidate) => candidate.playId === playId)?.revision;
+        if (seen !== undefined && seen !== play.revision) {
           return { kind: "reject", code: "play_changed" };
         }
         const corrected = correctedRevision(play, result.observation);
@@ -390,11 +389,11 @@ const createService = async (
       });
     },
     listPlays: async () => {
-      shown = await reload();
-      return shown.current;
+      shown = (await readState()).current;
+      return shown;
     },
     listRevisions: async (playId): Promise<readonly RevisionEntry[]> => {
-      const { history, reasons } = await reload();
+      const { history, reasons } = await readState();
       return history
         .filter((revision) => revision.playId === playId)
         .sort((a, b) => a.revision - b.revision)
@@ -404,8 +403,8 @@ const createService = async (
         });
     },
     getProjection: async () => {
-      await reload();
-      return projection;
+      const { current } = await readState();
+      return calculateGame({ setup, plays: current }, ruleset);
     },
   };
 };

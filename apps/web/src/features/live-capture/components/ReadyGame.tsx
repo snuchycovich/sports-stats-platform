@@ -2,7 +2,7 @@ import type { EngineOutput, PlayRevision, UncertaintySummary } from "@stats/doma
 import { useCallback, useEffect, useState } from "react";
 import type { CaptureService } from "../capture-service";
 import type { LoadedGame } from "../game-package/load-game";
-import { closingLabels, labels, rushLabels, statsLabels } from "../labels";
+import { closingLabels, labels, reviewLabels, rushLabels, statsLabels } from "../labels";
 import type { SyncStatus } from "../sync/sync-status";
 import type { CaptureScreenProps } from "../types/capture-screen-props";
 import { playSide } from "../format-stats";
@@ -53,7 +53,7 @@ export const ReadyGame = ({
     readonly plays: readonly PlayRevision[];
   }>({ output: game.output, plays: initialPlays });
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [reviewedId, setReviewedId] = useState<string>();
+  const [review, setReview] = useState<{ readonly playId: string; readonly revision: number }>();
   const [syncStatus, setSyncStatus] = useState<SyncStatus | undefined>(sync?.initialStatus);
 
   const refreshSyncStatus = useCallback(async (): Promise<void> => {
@@ -97,7 +97,7 @@ export const ReadyGame = ({
     }
   };
 
-  const closeReview = useCallback(() => setReviewedId(undefined), []);
+  const closeReview = useCallback(() => setReview(undefined), []);
 
   const refresh = useCallback(
     async (service: CaptureService): Promise<void> => {
@@ -140,8 +140,15 @@ export const ReadyGame = ({
   const correctPlay: CaptureService["correctPlay"] | undefined =
     captureService === undefined
       ? undefined
-      : async (playId, draft, reason) => {
-          const result = await captureService.correctPlay(playId, draft, reason);
+      : async (playId, draft, reason, expectedRevision) => {
+          const result = await captureService.correctPlay(playId, draft, reason, expectedRevision);
+          if (result.ok && expectedRevision !== undefined) {
+            setReview((current) =>
+              current?.playId === playId && current.revision <= expectedRevision
+                ? { playId, revision: expectedRevision + 1 }
+                : current,
+            );
+          }
           if (result.ok || ("code" in result && result.code === "play_changed")) {
             await refresh(captureService);
           }
@@ -151,7 +158,7 @@ export const ReadyGame = ({
   const { output, plays } = snapshot;
   const { situation } = output;
   const possession = situation?.possession ?? game.setup.startingContext.possession;
-  const reviewedIndex = plays.findIndex((play) => play.playId === reviewedId);
+  const reviewedIndex = plays.findIndex((play) => play.playId === review?.playId);
   const reviewed = plays[reviewedIndex];
   return (
     <>
@@ -230,24 +237,36 @@ export const ReadyGame = ({
                 setup={game.setup}
                 plays={plays}
                 output={output}
-                onReview={setReviewedId}
+                onReview={(playId) => {
+                  const play = plays.find((candidate) => candidate.playId === playId);
+                  if (play !== undefined) {
+                    setReview({ playId, revision: play.revision });
+                  }
+                }}
                 syncStatus={syncStatus}
               />
             </section>
           )}
           {reviewed !== undefined && correctPlay !== undefined && captureService !== undefined && (
-            <ReviewEntry
-              key={reviewed.playId}
-              setup={game.setup}
-              output={output}
-              play={reviewed}
-              playNumber={reviewedIndex + 1}
-              roster={game.setup.rosters[playSide(reviewed, output) ?? possession].entries}
-              fieldLength={game.ruleset.fieldLength}
-              correctPlay={correctPlay}
-              listRevisions={captureService.listRevisions}
-              onClose={() => setReviewedId(undefined)}
-            />
+            <>
+              {review !== undefined && reviewed.revision > review.revision && (
+                <p role="alert" className="text-error">
+                  {reviewLabels.playChanged}
+                </p>
+              )}
+              <ReviewEntry
+                key={`${reviewed.playId}:${reviewed.revision}`}
+                setup={game.setup}
+                output={output}
+                play={reviewed}
+                playNumber={reviewedIndex + 1}
+                roster={game.setup.rosters[playSide(reviewed, output) ?? possession].entries}
+                fieldLength={game.ruleset.fieldLength}
+                correctPlay={correctPlay}
+                listRevisions={captureService.listRevisions}
+                onClose={closeReview}
+              />
+            </>
           )}
           {refreshFailed && (
             <p role="alert" className="text-error">

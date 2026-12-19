@@ -79,7 +79,10 @@ const downloadRevisionTwo = (store: CaptureStore, own: PlayRevision) => {
     },
   };
   const changes = {
-    changes: [{ cursor: "opaque-cursor-3", gameRevision: 3, play: revised }],
+    changes: [
+      { cursor: "opaque-cursor-2", gameRevision: 2, play: own },
+      { cursor: "opaque-cursor-3", gameRevision: 3, play: revised },
+    ],
     nextCursor: "opaque-cursor-3",
     gameRevision: 3,
     projection: { versions: { ...PROTOTYPE_VERSIONS, engine: ENGINE_VERSION } },

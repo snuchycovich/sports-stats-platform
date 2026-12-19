@@ -100,6 +100,14 @@ describe("the ID of a play captured on this device", () => {
     ]);
   });
 
+  it("appends after the last server play even when the known play numbers have gaps", async () => {
+    const { service } = await openStoreWithServerPlays([1, 4]);
+
+    expect(await service.savePlay(rushDraft(4))).toStrictEqual({ ok: true });
+
+    expect(await idsOf(service)).toStrictEqual([playId(1), playId(4), playId(5)]);
+  });
+
   it("avoids a play that the server reported after the capture was opened", async () => {
     const { store, service } = await openStoreWithServerPlays([]);
     const changes = {

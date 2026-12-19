@@ -55,6 +55,9 @@ const downloadSnapshot = async ({
     return "stopped";
   }
   const { cursor, gameRevision, plays } = parsed.value;
+  if (plays.some((play) => play.gameId !== gameId)) {
+    return "stopped";
+  }
   await store.saveServerState({ gameId, cursor, gameRevision, plays });
   await store.resolveCoveredGaps(gameId);
   return "complete";
@@ -65,9 +68,10 @@ const downloadSnapshot = async ({
  * snapshot; one with a cursor reads the changes after it and applies them in game revision
  * order. A cursor the server no longer serves, answered with 410, is replaced by a fresh
  * snapshot, and the next read resumes from the snapshot's cursor. Every body is validated with
- * the shared contracts before anything is written, and the plays, revision, and cursor are
- * stored in one write, so a request that fails, or a body that is invalid, leaves the previous
- * state whole.
+ * the shared contracts before anything is written. Plays must belong to this game, and changes
+ * must cover every revision from the stored state through the response's revision. The plays,
+ * revision, and cursor are stored in one write, so a failed request or invalid body leaves the
+ * previous state whole.
  * See docs/technical/synchronization.md, "Conflicts, ordering, and recovery".
  */
 export const syncServerState = async ({
@@ -101,8 +105,16 @@ export const syncServerState = async ({
   }
   const { changes, nextCursor, gameRevision } = parsed.value;
   const current = new Map(state.plays.map((play) => [play.playId, play]));
-  for (const { play } of [...changes].sort((a, b) => a.gameRevision - b.gameRevision)) {
-    current.set(play.playId, play);
+  let appliedRevision = state.gameRevision;
+  for (const change of [...changes].sort((a, b) => a.gameRevision - b.gameRevision)) {
+    if (change.gameRevision !== appliedRevision + 1 || change.play.gameId !== gameId) {
+      return "stopped";
+    }
+    current.set(change.play.playId, change.play);
+    appliedRevision = change.gameRevision;
+  }
+  if (appliedRevision !== gameRevision) {
+    return "stopped";
   }
   await store.saveServerState({
     gameId,

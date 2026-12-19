@@ -362,10 +362,7 @@ describe("a recovered change that conflicts with a pending correction", () => {
       store,
       gameId,
       apiBaseUrl: "/api",
-      fetch: createApi(
-        [],
-        changesResponse([{ gameRevision: 4, play: await correctedElsewhere(store) }], 4),
-      ).fetch,
+      fetch: createApi([], changesResponse([], 4)).fetch,
     });
 
     expect(attempt.requests).toStrictEqual([]);
