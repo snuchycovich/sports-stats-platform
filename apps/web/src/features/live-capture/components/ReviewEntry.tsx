@@ -60,7 +60,7 @@ export const ReviewEntry = ({
     id: `${fieldId}-form`,
     roster,
     fieldLength,
-    save: (draft: PlayDraft) => correctPlay(play.playId, draft, reason),
+    save: (draft: PlayDraft) => correctPlay(play.playId, draft, reason, play.revision),
     onSaved: () => {
       setReason("");
       setAttempted(false);

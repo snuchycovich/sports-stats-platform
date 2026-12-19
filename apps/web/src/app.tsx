@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router";
 import {
   LiveCaptureScreen,
@@ -6,7 +6,13 @@ import {
   openCaptureStore,
   restoreCapture,
 } from "./features/live-capture";
-import type { CaptureStore, GamePackageSource, RestoredCapture } from "./features/live-capture";
+import type {
+  CaptureStore,
+  GamePackageSource,
+  RestoredCapture,
+  SyncDependencies,
+} from "./features/live-capture";
+import type { CaptureScreenProps } from "./features/live-capture/types/capture-screen-props";
 import { ConnectionStatus } from "./shared/components/ConnectionStatus";
 import { labels } from "./shared/i18n/labels";
 
@@ -16,6 +22,16 @@ const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(ga
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 const gamePackageSource = createHttpGamePackageSource(API_BASE_URL);
+
+/** What triggers a game's synchronization, and how it reaches the API. */
+const syncDependencies: SyncDependencies = {
+  apiBaseUrl: API_BASE_URL,
+  fetch: (input, init) => globalThis.fetch(input, init),
+  events: { window, document },
+  onError: (error) => {
+    console.error("Synchronization failed", error);
+  },
+};
 
 /** The game `/` opens until games can be chosen: the reference game prepared on the API. */
 const DEFAULT_GAME_ID = "ref-game";
@@ -56,7 +72,7 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
 
   useEffect(() => {
     let current = true;
-    void restoreCapture(openLocalStore, source, gameId).then((capture) => {
+    void restoreCapture(openLocalStore, source, gameId, syncDependencies).then((capture) => {
       if (current) {
         setLoaded({ gameId, capture });
       }
@@ -65,6 +81,45 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
       current = false;
     };
   }, [source, gameId]);
+
+  const capture = loaded?.gameId === gameId ? loaded.capture : undefined;
+  const startSync = capture?.startSync;
+  const handle = useRef<{ readonly retry: () => Promise<void> } | undefined>(undefined);
+  const listeners = useRef(new Set<() => void>());
+
+  useEffect(() => {
+    const started = startSync?.(() => {
+      for (const listener of listeners.current) {
+        listener();
+      }
+    });
+    handle.current = started;
+    return () => {
+      started?.stop();
+      handle.current = undefined;
+    };
+  }, [startSync]);
+
+  const sync = useMemo((): CaptureScreenProps["sync"] => {
+    if (
+      capture?.startSync === undefined ||
+      capture.readSyncStatus === undefined ||
+      capture.initialSyncStatus === undefined
+    ) {
+      return undefined;
+    }
+    return {
+      retry: async () => handle.current?.retry(),
+      initialStatus: capture.initialSyncStatus,
+      readStatus: capture.readSyncStatus,
+      subscribe: (listener) => {
+        listeners.current.add(listener);
+        return () => {
+          listeners.current.delete(listener);
+        };
+      },
+    };
+  }, [capture]);
 
   if (loaded?.gameId !== gameId) {
     return null;
@@ -77,6 +132,7 @@ const CaptureRoute = ({ source }: { readonly source: GamePackageSource }) => {
       initialPlays={initialPlays}
       {...(captureService === undefined ? {} : { captureService })}
       {...(closure === undefined ? {} : { closure })}
+      {...(sync === undefined ? {} : { sync })}
     />
   );
 };

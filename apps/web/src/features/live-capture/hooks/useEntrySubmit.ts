@@ -6,6 +6,7 @@ import { useState } from "react";
 type SaveOutcome = {
   readonly ok: boolean;
   readonly issues?: readonly DraftIssue[];
+  readonly code?: string;
 };
 
 /**
@@ -19,6 +20,7 @@ export const useEntrySubmit = (
   const [issues, setIssues] = useState<readonly DraftIssue[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [playChanged, setPlayChanged] = useState(false);
 
   const submit = async (draft: PlayDraft, blocked = false): Promise<boolean> => {
     if (saving) {
@@ -27,6 +29,7 @@ export const useEntrySubmit = (
     const errors = validatePlayDraft(draft, { fieldLength });
     setIssues(errors);
     setSaveFailed(false);
+    setPlayChanged(false);
     if (errors.length > 0 || blocked) {
       return false;
     }
@@ -34,7 +37,9 @@ export const useEntrySubmit = (
     try {
       const result = await save(draft);
       if (!result.ok) {
-        if (result.issues === undefined) {
+        if (result.code === "play_changed") {
+          setPlayChanged(true);
+        } else if (result.issues === undefined) {
           setSaveFailed(true);
         } else {
           setIssues(result.issues);
@@ -49,5 +54,5 @@ export const useEntrySubmit = (
     }
   };
 
-  return { issues, saving, saveFailed, submit };
+  return { issues, saving, saveFailed, playChanged, submit };
 };

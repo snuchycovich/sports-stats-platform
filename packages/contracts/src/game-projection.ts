@@ -35,12 +35,15 @@ const teamStatLineSchema = z.strictObject({
   totalOffenseYards: yards,
 });
 
-const gameProjectionSchema = z.strictObject({
-  versions: z.strictObject({
-    ruleset: versionSchema,
-    statisticalPolicy: versionSchema,
-    engine: z.templateLiteral([count, ".", count, ".", count]),
-  }),
+/** The three versions a projection is calculated with. */
+export const projectionVersionsSchema = z.strictObject({
+  ruleset: versionSchema,
+  statisticalPolicy: versionSchema,
+  engine: z.templateLiteral([count, ".", count, ".", count]),
+});
+
+export const gameProjectionSchema = z.strictObject({
+  versions: projectionVersionsSchema,
   situation: situationSchema.nullable(),
   plays: z.array(
     z.strictObject({

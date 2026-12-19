@@ -6,4 +6,4 @@ export { LiveCaptureScreen } from "./LiveCaptureScreen";
 export { openCaptureStore } from "./dexie-capture-service";
 export type { CaptureStore, CaptureStoreOptions } from "./dexie-capture-service";
 export { restoreCapture } from "./restore-capture";
-export type { RestoredCapture } from "./restore-capture";
+export type { RestoredCapture, SyncDependencies } from "./restore-capture";

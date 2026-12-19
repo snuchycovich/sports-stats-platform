@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { attributionFields, newPlayContext } from "../entry-fields";
 import type { DraftContext } from "../entry-fields";
 import { useEntrySubmit } from "../hooks/useEntrySubmit";
-import { rushLabels } from "../labels";
+import { reviewLabels, rushLabels } from "../labels";
 import { actionClass, controlClass, fieldValidation } from "./field-validation";
 
 type RushFields = {
@@ -98,7 +98,7 @@ export const RushEntry = ({
   readonly extra?: ReactNode;
 }) => {
   const [fields, setFields] = useState(initial);
-  const { issues, saving, saveFailed, submit } = useEntrySubmit(fieldLength, save);
+  const { issues, saving, saveFailed, playChanged, submit } = useEntrySubmit(fieldLength, save);
   const carrierRef = useRef<HTMLSelectElement>(null);
   const fieldId = useId();
 
@@ -188,6 +188,11 @@ export const RushEntry = ({
       {saveFailed && (
         <p role="alert" className="text-error">
           {rushLabels.saveFailed}
+        </p>
+      )}
+      {playChanged && (
+        <p role="alert" className="text-error">
+          {reviewLabels.playChanged}
         </p>
       )}
     </form>

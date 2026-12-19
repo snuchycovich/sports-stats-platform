@@ -15,7 +15,10 @@ type SaveResult =
 
 type CorrectionResult =
   | SaveResult
-  | { readonly ok: false; readonly code: "play_not_found" | "reason_required" };
+  | {
+      readonly ok: false;
+      readonly code: "play_not_found" | "reason_required" | "play_changed";
+    };
 
 /** A retained revision, with the reason of its correction. Local metadata, not part of the payload. */
 export type RevisionEntry = PlayRevision & { readonly reason?: string };
@@ -59,6 +62,7 @@ export type CaptureService = {
     playId: string,
     draft: PlayDraft,
     reason: string,
+    expectedRevision?: number,
   ) => Promise<CorrectionResult>;
   readonly listPlays: () => Promise<readonly PlayRevision[]>;
   /** Every revision of one play, ordered by revision; empty for an unknown play. */
@@ -94,7 +98,7 @@ export const createInMemoryCaptureService = (
 
       return append(newPlayRevision(setup.gameId, history.length + 1, result.observation));
     },
-    correctPlay: async (playId, draft, reason) => {
+    correctPlay: async (playId, draft, reason, expectedRevision) => {
       const trimmedReason = reason.trim();
       if (trimmedReason === "") {
         return { ok: false, code: "reason_required" };
@@ -107,6 +111,9 @@ export const createInMemoryCaptureService = (
       const play = current.find((candidate) => candidate.playId === playId);
       if (play === undefined) {
         return { ok: false, code: "play_not_found" };
+      }
+      if (expectedRevision !== undefined && expectedRevision !== play.revision) {
+        return { ok: false, code: "play_changed" };
       }
 
       const corrected = correctedRevision(play, result.observation);
