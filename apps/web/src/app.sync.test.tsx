@@ -94,6 +94,10 @@ const openPage = async (path: string): Promise<void> => {
   const { App } = await import("./app");
   render(<App />);
   await screen.findByRole("button", { name: "Rush" });
+  // Let the route attach its listeners before a test fires an event.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 };
 
 const comeOnline = (): void => {

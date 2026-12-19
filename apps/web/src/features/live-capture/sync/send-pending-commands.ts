@@ -13,6 +13,8 @@ type Sender = {
   readonly fetch: typeof fetch;
   /** Called when the run ends before every pending command was sent. */
   readonly onStop?: () => void;
+  /** Called after each change that the screen can show: a request fixed, an answer recorded. */
+  readonly onProgress?: () => void;
 };
 
 type Refusal = Parameters<CaptureStore["recordConflict"]>[1];
@@ -113,6 +115,7 @@ export const sendPendingCommands = async ({
   apiBaseUrl,
   fetch: send,
   onStop = () => {},
+  onProgress = () => {},
 }: Sender): Promise<void> => {
   if (await store.hasOpenGap(gameId)) {
     onStop();
@@ -136,13 +139,16 @@ export const sendPendingCommands = async ({
     const stale = fixed === undefined ? staleCorrectionOf(command, serverPlays) : undefined;
     if (stale !== undefined) {
       await store.recordConflict(command.commandId, stale);
+      onProgress();
       onStop();
       return;
     }
     const knownRevision = Math.max(command.expectedGameRevision, verifiedRevision);
-    const request = fixed ?? playRequestOf(command, knownRevision);
+    const request =
+      fixed ??
+      (await store.setCommandRequest(command.commandId, playRequestOf(command, knownRevision)));
     if (fixed === undefined) {
-      await store.setCommandRequest(command.commandId, request);
+      onProgress();
     }
     const response = await fetchOrUndefined(
       send,
@@ -154,6 +160,7 @@ export const sendPendingCommands = async ({
       return;
     }
     const acknowledged = await settle(store, command, response, knownRevision);
+    onProgress();
     if (acknowledged === undefined) {
       onStop();
       return;

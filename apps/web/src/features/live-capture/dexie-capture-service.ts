@@ -141,8 +141,11 @@ export type CaptureStore = {
   readonly listPendingCommands: (gameId: string) => Promise<readonly CaptureCommand[]>;
   /** The pending commands of a game in causal order, with their fixed requests. */
   readonly listPendingEntries: (gameId: string) => Promise<readonly PendingEntry[]>;
-  /** Fixes the request a pending command is sent with. */
-  readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<void>;
+  /**
+   * Fixes the request a pending command is sent with, unless another run fixed one first. It
+   * returns the request in force, which is the one to send.
+   */
+  readonly setCommandRequest: (commandId: string, request: PlayRequest) => Promise<PlayRequest>;
   /** The server state last stored for a game, or `undefined` before the first snapshot. */
   readonly getServerState: (gameId: string) => Promise<StoredServerState | undefined>;
   /** Replaces the server state of a game in one write. */
@@ -184,6 +187,26 @@ type WriteResult = { readonly ok: true } | { readonly ok: false; readonly code: 
 
 const revisionKey = ({ playId, revision }: PlayRevision): string => `${playId}:${revision}`;
 
+/** What this device knows of a game, read from the local database. */
+type GameState = {
+  readonly history: readonly PlayRevision[];
+  readonly reasons: ReadonlyMap<string, string>;
+  readonly current: readonly PlayRevision[];
+  /** The causal position that the next command of the game takes. */
+  readonly nextLocalSequence: number;
+  /** The game revision of the server state that the device has caught up to, or 0. */
+  readonly serverRevision: number;
+};
+
+type Planned =
+  | {
+      readonly kind: "write";
+      readonly play: PlayRevision;
+      readonly reason?: string;
+      readonly command: CaptureCommand;
+    }
+  | { readonly kind: "reject"; readonly code: "play_not_found" };
+
 const createService = async (
   database: CaptureDatabase,
   options: CaptureStoreOptions,
@@ -192,92 +215,112 @@ const createService = async (
 ): Promise<CaptureService> => {
   const { setup, gameRevision } = gamePackage;
   const { gameId } = setup;
-  const rows = await database.revisions.where("gameId").equals(gameId).toArray();
-  const history: PlayRevision[] = rows.map(({ play }) => play);
-  // The server's plays join the local ones without being copied into them. A revision that both
-  // hold is the same revision, so it counts once.
-  const known = new Set(history.map(revisionKey));
-  for (const play of (await database.serverState.get(gameId))?.plays ?? []) {
-    if (!known.has(revisionKey(play))) {
-      history.push(play);
-    }
-  }
-  const reasons = new Map<string, string>(
-    rows.flatMap(({ playId, revision, reason }) =>
-      reason === undefined ? [] : [[`${playId}:${revision}`, reason]],
-    ),
-  );
-  let localSequence = (await database.outbox.where("gameId").equals(gameId).count()) + 1;
-  let current = selectCurrentPlays(history);
-  let projection = calculateGame({ setup, plays: current }, ruleset);
   const validation = { fieldLength: ruleset.fieldLength };
 
-  const commit = async (
-    play: PlayRevision,
-    reason: string | undefined,
-    command: CaptureCommand,
-  ): Promise<WriteResult> => {
-    try {
-      await database.transaction("rw", database.revisions, database.outbox, async () => {
-        await database.revisions.add({
-          gameId,
-          playId: play.playId,
-          revision: play.revision,
-          play,
-          ...(reason === undefined ? {} : { reason }),
-        });
-        await database.outbox.add({
-          commandId: command.commandId,
-          gameId,
-          localSequence: command.diagnostics.localSequence,
-          command,
-        });
-      });
-    } catch {
-      return { ok: false, code: "write_failed" };
+  /**
+   * Reads the game from the database. The server's plays join the local ones without being
+   * copied into them, and a revision that both hold counts once. Sequences and play IDs are
+   * taken from here, inside the write that uses them, because another tab writes to the same
+   * database.
+   */
+  const readState = async (): Promise<GameState> => {
+    const rows = await database.revisions.where("gameId").equals(gameId).toArray();
+    const history: PlayRevision[] = rows.map(({ play }) => play);
+    const known = new Set(history.map(revisionKey));
+    const serverState = await database.serverState.get(gameId);
+    for (const play of serverState?.plays ?? []) {
+      if (!known.has(revisionKey(play))) {
+        history.push(play);
+      }
     }
-    history.push(play);
-    if (reason !== undefined) {
-      reasons.set(`${play.playId}:${play.revision}`, reason);
-    }
-    current = selectCurrentPlays(history);
-    projection = calculateGame({ setup, plays: current }, ruleset);
-    localSequence += 1;
-    return { ok: true };
+    const sequences = (await database.outbox.where("gameId").equals(gameId).toArray()).map(
+      ({ localSequence }) => localSequence,
+    );
+    return {
+      history,
+      reasons: new Map(
+        rows.flatMap(({ playId, revision, reason }): [string, string][] =>
+          reason === undefined ? [] : [[`${playId}:${revision}`, reason]],
+        ),
+      ),
+      current: selectCurrentPlays(history),
+      nextLocalSequence: Math.max(0, ...sequences) + 1,
+      serverRevision: serverState?.gameRevision ?? 0,
+    };
   };
 
+  let state = await readState();
+  let projection = calculateGame({ setup, plays: state.current }, ruleset);
+
   /**
-   * The first revision of a new play. Its number is the count of revisions known on this device
-   * plus one, moved on while the ID is taken by a play of this device or by one the server
-   * holds, read now because the server state changes while the capture is open.
+   * The first revision of a new play. Its number is the count of revisions known plus one,
+   * moved on while the ID is taken by a play of this device or by one the server holds.
    */
-  const newPlay = async (observation: PlayRevision["observation"]): Promise<PlayRevision> => {
-    const taken = new Set(history.map(({ playId }) => playId));
-    for (const { playId } of (await database.serverState.get(gameId))?.plays ?? []) {
-      taken.add(playId);
-    }
-    let play = newPlayRevision(gameId, history.length + 1, observation);
-    for (let sequence = history.length + 2; taken.has(play.playId); sequence += 1) {
+  const newPlay = (known: GameState, observation: PlayRevision["observation"]): PlayRevision => {
+    const taken = new Set(known.history.map(({ playId }) => playId));
+    let play = newPlayRevision(gameId, known.history.length + 1, observation);
+    for (let sequence = known.history.length + 2; taken.has(play.playId); sequence += 1) {
       play = newPlayRevision(gameId, sequence, observation);
     }
     return play;
   };
 
   /**
-   * The game revision a new command builds on: the one of the server state that the device has
-   * caught up to, when that is newer than the prepared package. It is read when the command is
-   * captured, so commands captured earlier keep the revision they were captured at.
+   * The envelope of a new command. It builds on the game revision of the server state that the
+   * device has caught up to, when that is newer than the prepared package, as it stands when
+   * the command is captured; commands captured earlier keep the revision they were captured at.
    */
-  const envelope = async (playId: string) => ({
+  const envelope = (known: GameState, playId: string) => ({
     commandId: options.newCommandId(),
     target: { gameId, playId },
-    diagnostics: { deviceId: options.deviceId, localSequence },
+    diagnostics: { deviceId: options.deviceId, localSequence: known.nextLocalSequence },
     clientTimestamp: options.now(),
-    expectedGameRevision: Math.max(
-      gameRevision,
-      (await database.serverState.get(gameId))?.gameRevision ?? 0,
-    ),
+    expectedGameRevision: Math.max(gameRevision, known.serverRevision),
   });
+
+  /** Plans a write from the state read inside its transaction, then writes it. */
+  const write = async (
+    plan: (known: GameState) => Planned,
+  ): Promise<WriteResult | { readonly ok: false; readonly code: "play_not_found" }> => {
+    let rejected: { readonly ok: false; readonly code: "play_not_found" } | undefined;
+    try {
+      await database.transaction(
+        "rw",
+        database.revisions,
+        database.outbox,
+        database.serverState,
+        async () => {
+          const planned = plan(await readState());
+          if (planned.kind === "reject") {
+            rejected = { ok: false, code: planned.code };
+            return;
+          }
+          const { play, reason, command } = planned;
+          await database.revisions.add({
+            gameId,
+            playId: play.playId,
+            revision: play.revision,
+            play,
+            ...(reason === undefined ? {} : { reason }),
+          });
+          await database.outbox.add({
+            commandId: command.commandId,
+            gameId,
+            localSequence: command.diagnostics.localSequence,
+            command,
+          });
+        },
+      );
+    } catch {
+      return { ok: false, code: "write_failed" };
+    }
+    if (rejected !== undefined) {
+      return rejected;
+    }
+    state = await readState();
+    projection = calculateGame({ setup, plays: state.current }, ruleset);
+    return { ok: true };
+  };
 
   return {
     savePlay: async (draft: PlayDraft) => {
@@ -288,13 +331,20 @@ const createService = async (
       if (!result.ok) {
         return result;
       }
-      const play = await newPlay(result.observation);
-      return commit(play, undefined, {
-        ...(await envelope(play.playId)),
-        schemaVersion: 1,
-        commandType: "save_play",
-        payload: { play },
+      const written = await write((known) => {
+        const play = newPlay(known, result.observation);
+        return {
+          kind: "write",
+          play,
+          command: {
+            ...envelope(known, play.playId),
+            schemaVersion: 1,
+            commandType: "save_play",
+            payload: { play },
+          },
+        };
       });
+      return written.ok ? written : { ok: false, code: "write_failed" };
     },
     correctPlay: async (playId, draft, reason) => {
       const trimmedReason = reason.trim();
@@ -305,26 +355,33 @@ const createService = async (
       if (!result.ok) {
         return result;
       }
-      const play = current.find((candidate) => candidate.playId === playId);
-      if (play === undefined) {
-        return { ok: false, code: "play_not_found" };
-      }
-      const corrected = correctedRevision(play, result.observation);
-      return commit(corrected, trimmedReason, {
-        ...(await envelope(playId)),
-        schemaVersion: 1,
-        commandType: "correct_play",
-        expectedPlayRevision: play.revision,
-        payload: { play: corrected, reason: trimmedReason },
+      return write((known) => {
+        const play = known.current.find((candidate) => candidate.playId === playId);
+        if (play === undefined) {
+          return { kind: "reject", code: "play_not_found" };
+        }
+        const corrected = correctedRevision(play, result.observation);
+        return {
+          kind: "write",
+          play: corrected,
+          reason: trimmedReason,
+          command: {
+            ...envelope(known, playId),
+            schemaVersion: 1,
+            commandType: "correct_play",
+            expectedPlayRevision: play.revision,
+            payload: { play: corrected, reason: trimmedReason },
+          },
+        };
       });
     },
-    listPlays: async () => current,
+    listPlays: async () => state.current,
     listRevisions: async (playId): Promise<readonly RevisionEntry[]> =>
-      history
+      state.history
         .filter((revision) => revision.playId === playId)
         .sort((a, b) => a.revision - b.revision)
         .map((revision) => {
-          const reason = reasons.get(`${revision.playId}:${revision.revision}`);
+          const reason = state.reasons.get(`${revision.playId}:${revision.revision}`);
           return reason === undefined ? revision : { ...revision, reason };
         }),
     getProjection: async () => projection,
@@ -478,9 +535,15 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
     acknowledgeCommand: async (commandId, acknowledgment) => {
       await database.outbox.update(commandId, { acknowledgment });
     },
-    setCommandRequest: async (commandId, request) => {
-      await database.outbox.update(commandId, { request });
-    },
+    setCommandRequest: (commandId, request) =>
+      database.transaction("rw", database.outbox, async () => {
+        const stored = (await database.outbox.get(commandId))?.request;
+        if (stored !== undefined) {
+          return stored;
+        }
+        await database.outbox.update(commandId, { request });
+        return request;
+      }),
     close: () => database.close(),
   };
 };

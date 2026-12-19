@@ -82,7 +82,13 @@ export const restoreCapture = async (
         : (onSettled: () => void) =>
             startSyncController({
               run: () =>
-                syncOutbox({ store, gameId, apiBaseUrl: sync.apiBaseUrl, fetch: sync.fetch }),
+                syncOutbox({
+                  store,
+                  gameId,
+                  apiBaseUrl: sync.apiBaseUrl,
+                  fetch: sync.fetch,
+                  onProgress: onSettled,
+                }),
               events: sync.events,
               onError: sync.onError,
               onSettled,
