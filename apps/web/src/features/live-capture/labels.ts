@@ -139,6 +139,8 @@ export const reviewLabels = {
   reason: "Correction reason",
   reasonRequired: "Enter the reason for the correction.",
   saveCorrection: "Save correction",
+  playChanged:
+    "This play changed since you opened it. Review its latest revision, then correct it again.",
   history: "Revision history",
   close: "Close review",
   revision: (revision: number, summary: string, reason?: string) =>

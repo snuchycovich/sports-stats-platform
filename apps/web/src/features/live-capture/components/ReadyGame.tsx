@@ -64,8 +64,6 @@ export const ReadyGame = ({
     }
   }, [sync]);
 
-  useEffect(() => sync?.subscribe(() => void refreshSyncStatus()), [sync, refreshSyncStatus]);
-
   const [closed, setClosed] = useState(closure?.closed ?? false);
   const [closingSummary, setClosingSummary] = useState<UncertaintySummary>();
   const [closeError, setCloseError] = useState<"summary" | "close">();
@@ -101,16 +99,32 @@ export const ReadyGame = ({
 
   const closeReview = useCallback(() => setReviewedId(undefined), []);
 
-  const refresh = async (service: CaptureService): Promise<void> => {
-    try {
-      const [plays, projection] = await Promise.all([service.listPlays(), service.getProjection()]);
-      setSnapshot({ plays, output: projection });
-      setRefreshFailed(false);
-      await refreshSyncStatus();
-    } catch {
-      setRefreshFailed(true);
-    }
-  };
+  const refresh = useCallback(
+    async (service: CaptureService): Promise<void> => {
+      try {
+        const [plays, projection] = await Promise.all([
+          service.listPlays(),
+          service.getProjection(),
+        ]);
+        setSnapshot({ plays, output: projection });
+        setRefreshFailed(false);
+        await refreshSyncStatus();
+      } catch {
+        setRefreshFailed(true);
+      }
+    },
+    [refreshSyncStatus],
+  );
+
+  // After every sync run the plays are read again too, so that the operator sees what other
+  // devices changed, not only the sync state of the plays.
+  useEffect(
+    () =>
+      sync?.subscribe(() =>
+        captureService === undefined ? void refreshSyncStatus() : void refresh(captureService),
+      ),
+    [sync, captureService, refresh, refreshSyncStatus],
+  );
 
   const savePlay: CaptureService["savePlay"] | undefined =
     captureService === undefined
@@ -128,7 +142,7 @@ export const ReadyGame = ({
       ? undefined
       : async (playId, draft, reason) => {
           const result = await captureService.correctPlay(playId, draft, reason);
-          if (result.ok) {
+          if (result.ok || ("code" in result && result.code === "play_changed")) {
             await refresh(captureService);
           }
           return result;

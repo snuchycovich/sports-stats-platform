@@ -15,7 +15,10 @@ type SaveResult =
 
 type CorrectionResult =
   | SaveResult
-  | { readonly ok: false; readonly code: "play_not_found" | "reason_required" };
+  | {
+      readonly ok: false;
+      readonly code: "play_not_found" | "reason_required" | "play_changed";
+    };
 
 /** A retained revision, with the reason of its correction. Local metadata, not part of the payload. */
 export type RevisionEntry = PlayRevision & { readonly reason?: string };

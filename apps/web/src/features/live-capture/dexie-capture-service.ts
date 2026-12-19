@@ -198,6 +198,11 @@ type GameState = {
   readonly serverRevision: number;
 };
 
+type Rejection = {
+  readonly ok: false;
+  readonly code: "play_not_found" | "play_changed";
+};
+
 type Planned =
   | {
       readonly kind: "write";
@@ -205,7 +210,7 @@ type Planned =
       readonly reason?: string;
       readonly command: CaptureCommand;
     }
-  | { readonly kind: "reject"; readonly code: "play_not_found" };
+  | { readonly kind: "reject"; readonly code: "play_not_found" | "play_changed" };
 
 const createService = async (
   database: CaptureDatabase,
@@ -251,6 +256,14 @@ const createService = async (
 
   let state = await readState();
   let projection = calculateGame({ setup, plays: state.current }, ruleset);
+  // What the operator last saw: a correction is built on this, never on a revision they have not.
+  let shown = state;
+
+  const reload = async (): Promise<GameState> => {
+    state = await readState();
+    projection = calculateGame({ setup, plays: state.current }, ruleset);
+    return state;
+  };
 
   /**
    * The first revision of a new play. Its number is the count of revisions known plus one,
@@ -279,10 +292,8 @@ const createService = async (
   });
 
   /** Plans a write from the state read inside its transaction, then writes it. */
-  const write = async (
-    plan: (known: GameState) => Planned,
-  ): Promise<WriteResult | { readonly ok: false; readonly code: "play_not_found" }> => {
-    let rejected: { readonly ok: false; readonly code: "play_not_found" } | undefined;
+  const write = async (plan: (known: GameState) => Planned): Promise<WriteResult | Rejection> => {
+    let rejected: Rejection | undefined;
     try {
       await database.transaction(
         "rw",
@@ -317,8 +328,7 @@ const createService = async (
     if (rejected !== undefined) {
       return rejected;
     }
-    state = await readState();
-    projection = calculateGame({ setup, plays: state.current }, ruleset);
+    shown = await reload();
     return { ok: true };
   };
 
@@ -360,6 +370,10 @@ const createService = async (
         if (play === undefined) {
           return { kind: "reject", code: "play_not_found" };
         }
+        const seen = shown.current.find((candidate) => candidate.playId === playId);
+        if (seen !== undefined && seen.revision !== play.revision) {
+          return { kind: "reject", code: "play_changed" };
+        }
         const corrected = correctedRevision(play, result.observation);
         return {
           kind: "write",
@@ -375,16 +389,24 @@ const createService = async (
         };
       });
     },
-    listPlays: async () => state.current,
-    listRevisions: async (playId): Promise<readonly RevisionEntry[]> =>
-      state.history
+    listPlays: async () => {
+      shown = await reload();
+      return shown.current;
+    },
+    listRevisions: async (playId): Promise<readonly RevisionEntry[]> => {
+      const { history, reasons } = await reload();
+      return history
         .filter((revision) => revision.playId === playId)
         .sort((a, b) => a.revision - b.revision)
         .map((revision) => {
-          const reason = state.reasons.get(`${revision.playId}:${revision.revision}`);
+          const reason = reasons.get(`${revision.playId}:${revision.revision}`);
           return reason === undefined ? revision : { ...revision, reason };
-        }),
-    getProjection: async () => projection,
+        });
+    },
+    getProjection: async () => {
+      await reload();
+      return projection;
+    },
   };
 };
 
@@ -395,20 +417,20 @@ export const openCaptureStore = async (options: CaptureStoreOptions): Promise<Ca
 
   const loadGamePackage = async (gameId: string) => (await database.games.get(gameId))?.gamePackage;
 
-  /** The sync state of each play that has a command, from its latest command. */
+  /** An unresolved conflict takes precedence; otherwise the latest command determines the state. */
   const syncStatesOf = async (gameId: string): Promise<Readonly<Record<string, SyncState>>> => {
     const rows = await database.outbox.where("gameId").equals(gameId).sortBy("localSequence");
-    return Object.fromEntries(
-      rows.map(({ command, request, acknowledgment, conflict }): [string, SyncState] => {
-        if (conflict !== undefined) {
-          return [command.target.playId, "conflict"];
-        }
-        if (acknowledgment !== undefined) {
-          return [command.target.playId, "synced"];
-        }
-        return [command.target.playId, request === undefined ? "local" : "pending"];
-      }),
-    );
+    const states = new Map<string, SyncState>();
+    for (const { command, request, acknowledgment, conflict } of rows) {
+      const { playId } = command.target;
+      if (conflict !== undefined) {
+        states.set(playId, "conflict");
+      } else if (states.get(playId) !== "conflict") {
+        const unacknowledged = request === undefined ? "local" : "pending";
+        states.set(playId, acknowledgment === undefined ? unacknowledged : "synced");
+      }
+    }
+    return Object.fromEntries(states);
   };
 
   /** Commands the server has not accepted yet, in causal (local sequence) order. */
