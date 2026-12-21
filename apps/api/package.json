@@ -16,11 +16,11 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "@nestjs/common": "^12.6.3",
-    "@nestjs/core": "^12.6.3",
-    "@nestjs/platform-express": "^12.6.3",
-    "@scalar/api-reference": "^1.88.0",
-    "@scalar/nestjs-api-reference": "^1.2.48",
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3",
+    "@scalar/api-reference": "^1.89.0",
+    "@scalar/nestjs-api-reference": "^1.2.51",
     "@stats/contracts": "workspace:*",
     "@stats/domain": "workspace:*",
     "drizzle-orm": "0.45.4",
@@ -29,7 +29,7 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@nestjs/testing": "^12.6.3",
+    "@nestjs/testing": "^12.7.3",
     "@seriousme/openapi-schema-validator": "^2.12.0",
     "@stats/test-fixtures": "workspace:*",
     "@types/node": "^26.6.12",

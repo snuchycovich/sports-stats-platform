@@ -21,14 +21,14 @@
     "prepare": "lefthook install"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "eslint-plugin-sonarjs": "^4.2.3",
     "jsdom": "^31.2.0",
-    "knip": "^6.55.0",
+    "knip": "^6.56.2",
     "lefthook": "^2.3.2",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
-    "typescript": "^7.0.2",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "engines": {
