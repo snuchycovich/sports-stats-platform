@@ -347,6 +347,41 @@ describe("Dexie capture closure and uncertainty summary", () => {
     };
   };
 
+  it.each(["save_play", "correct_play"] as const)(
+    "reports %s as saved when the write commits but a subsequent read fails",
+    async (commandType) => {
+      const { store, service } = await preparedStore();
+      await service.savePlay(rushDraft(6));
+      const [playId] = await playIdsOf(service);
+      if (playId === undefined) {
+        throw new Error("Expected the first play");
+      }
+
+      const get = IDBObjectStore.prototype.get;
+      const reads = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function (
+        this: IDBObjectStore,
+        key,
+      ) {
+        if (this.name === "serverState" && this.transaction.mode === "readonly") {
+          throw new DOMException("Could not read server state.", "UnknownError");
+        }
+        return get.call(this, key);
+      });
+
+      const [result] = await Promise.allSettled([
+        commandType === "save_play"
+          ? service.savePlay(rushDraft(9))
+          : service.correctPlay(playId, rushDraft(9), "Wrong yardage"),
+      ]).finally(() => reads.mockRestore());
+
+      expect(await store.database.revisions.count()).toBe(2);
+      expect(
+        (await store.listPendingCommands(gameId)).map((command) => command.commandType),
+      ).toStrictEqual(["save_play", commandType]);
+      expect(result).toStrictEqual({ status: "fulfilled", value: { ok: true } });
+    },
+  );
+
   it("declares the summary, status, and close operations", () => {
     expectTypeOf<CaptureStore["getUncertaintySummary"]>().parameters.toEqualTypeOf<
       [gameId: string]

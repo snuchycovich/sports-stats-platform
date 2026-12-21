@@ -86,5 +86,3 @@ export const loadGame = async (source: GamePackageSource, gameId: string): Promi
     output: calculateGame({ setup, plays: [] }, ruleset),
   };
 };
-
-export { SEED_GAME_ID, createSeedGamePackageSource } from "./seed-game-package-source";

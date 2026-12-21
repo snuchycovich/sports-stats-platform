@@ -1,11 +1,16 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Controller, Get, Module } from "@nestjs/common";
 import type { INestApplication } from "@nestjs/common";
-import type { ContractIssue } from "@stats/contracts";
+import type { ContractIssue, GamePackage } from "@stats/contracts";
+import { referenceGameSetup } from "@stats/test-fixtures";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 import { AppModule } from "./app";
 import { bootstrap } from "./bootstrap";
 import { loadConfig } from "./config/config";
+import { describeWithDatabase, useTestDatabase } from "./persistence/test-database";
 
 const deepFreeze = <T>(value: T): T => {
   if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
@@ -171,5 +176,53 @@ describe("bootstrap", () => {
       release.open();
       await stuck;
     });
+  });
+});
+
+describeWithDatabase("bootstrap with a database", (databaseUrl) => {
+  const admin = useTestDatabase(databaseUrl);
+  const schema = `${admin.schema}_bootstrap`;
+  const preparedGame: GamePackage = { setup: referenceGameSetup, gameRevision: 3 };
+  let folder = "";
+
+  beforeEach(async () => {
+    await admin.pool().query(`CREATE SCHEMA "${schema}"`);
+    folder = await mkdtemp(join(tmpdir(), "stats-games-"));
+    await writeFile(join(folder, "games.json"), JSON.stringify([preparedGame]));
+  });
+
+  afterEach(async () => {
+    await running?.close();
+    running = undefined;
+    await rm(folder, { recursive: true, force: true });
+    await admin.pool().query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  });
+
+  it("migrates the configured schema, prepares the games of the file there, and serves them", async () => {
+    const port = await freePort();
+    const env = deepFreeze({
+      HOST: "127.0.0.1",
+      PORT: String(port),
+      LOG_LEVEL: "error",
+      DATABASE_URL: databaseUrl,
+      DATABASE_SCHEMA: schema,
+      PREPARED_GAMES_FILE: join(folder, "games.json"),
+    });
+
+    const result = await bootstrap(env);
+    if (result.ok) {
+      running = result.app;
+    }
+
+    expect(result.ok).toBe(true);
+    const response = await fetch(
+      `http://127.0.0.1:${port}/games/${referenceGameSetup.gameId}/package`,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ gameRevision: 3 });
+    const { rows } = await admin
+      .pool()
+      .query(`SELECT game_id, revision FROM "${schema}"."games" ORDER BY game_id`);
+    expect(rows).toStrictEqual([{ game_id: referenceGameSetup.gameId, revision: 3 }]);
   });
 });

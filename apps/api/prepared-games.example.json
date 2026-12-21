@@ -1,0 +1,37 @@
+[
+  {
+    "setup": {
+      "gameId": "ref-game",
+      "home": { "id": "ref-home", "name": "Reference Home" },
+      "away": { "id": "ref-away", "name": "Reference Away" },
+      "rosters": {
+        "home": {
+          "teamId": "ref-home",
+          "entries": [
+            { "playerId": "home-7", "jerseyNumber": 7, "displayName": "Home quarterback" },
+            { "playerId": "home-22", "jerseyNumber": 22, "displayName": "Home running back" },
+            { "playerId": "home-81", "jerseyNumber": 81, "displayName": "Home receiver 81" },
+            { "playerId": "home-85", "jerseyNumber": 85, "displayName": "Home receiver 85" }
+          ]
+        },
+        "away": {
+          "teamId": "ref-away",
+          "entries": [
+            { "playerId": "away-1", "jerseyNumber": 1 },
+            { "playerId": "away-12", "jerseyNumber": 12 },
+            { "playerId": "away-55", "jerseyNumber": 55 }
+          ]
+        }
+      },
+      "startingContext": {
+        "possession": "home",
+        "ballPosition": { "side": "own", "yardLine": 25 }
+      },
+      "versions": {
+        "ruleset": "prototype-tackle/0.1.0",
+        "statisticalPolicy": "prototype-rush-pass/0.1.0"
+      }
+    },
+    "gameRevision": 1
+  }
+]

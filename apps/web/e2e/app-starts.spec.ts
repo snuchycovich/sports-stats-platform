@@ -1,4 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { serveGamePackages } from "./game-packages";
+
+// Game packages come from the API over HTTP; tests answer those requests as the API would.
+test.beforeEach(async ({ context }) => {
+  await serveGamePackages(context);
+});
 
 // Tailwind's font-weight utilities and the weight each one sets.
 const FONT_WEIGHTS: Readonly<Record<string, string>> = {

@@ -4,7 +4,7 @@ import { PROTOTYPE_RULESET, calculateGame } from "@stats/domain";
 import type { EngineOutput, GameSetup, Ruleset } from "@stats/domain";
 import { referenceGameSetup } from "@stats/test-fixtures";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { createSeedGamePackageSource, loadGame } from "./load-game";
+import { loadGame } from "./load-game";
 import type { GamePackageSource, LoadedGame } from "./load-game";
 
 const deepFreeze = <T>(value: T): T => {
@@ -22,6 +22,14 @@ const referenceGameId = referenceGameSetup.gameId;
 
 const referencePackage = (gameRevision: number): GamePackage =>
   deepFreeze({ setup: JSON.parse(JSON.stringify(referenceGameSetup)), gameRevision });
+
+/** A source that serves a fresh JSON copy of the reference game, as a server would. */
+const referenceSource = (): GamePackageSource => ({
+  load: async (gameId) =>
+    gameId === referenceGameId
+      ? { kind: "found", data: JSON.parse(JSON.stringify(referencePackage(1))) }
+      : { kind: "not_found" },
+});
 
 /** A source that finds every game ID, with the given raw data. */
 const sourceOf = (data: unknown): GamePackageSource => ({
@@ -43,7 +51,6 @@ describe("types", () => {
         { readonly kind: "found"; readonly data: unknown } | { readonly kind: "not_found" }
       >
     >();
-    expectTypeOf(createSeedGamePackageSource).returns.toEqualTypeOf<GamePackageSource>();
   });
 
   it("describe the four load outcomes", () => {
@@ -64,42 +71,10 @@ describe("types", () => {
   });
 });
 
-describe("createSeedGamePackageSource", () => {
-  it("finds the reference game as a valid package of plain JSON data at revision 1", async () => {
-    const response = await createSeedGamePackageSource().load(referenceGameId);
-
-    expect(response.kind).toBe("found");
-    const data = response.kind === "found" ? response.data : undefined;
-    expect(parseGamePackage(data)).toStrictEqual({
-      ok: true,
-      value: { setup: referenceGameSetup, gameRevision: 1 },
-    });
-    expect(JSON.parse(JSON.stringify(data))).toStrictEqual(data);
-  });
-
-  it("returns a fresh copy on every load, never the fixture itself", async () => {
-    const source = createSeedGamePackageSource();
-    const first = await source.load(referenceGameId);
-    const second = await source.load(referenceGameId);
-
-    expect(second).toStrictEqual(first);
-    expect(second).not.toBe(first);
-    expect(second.kind === "found" ? second.data : undefined).not.toBe(
-      first.kind === "found" ? first.data : undefined,
-    );
-  });
-
-  it("does not find an unknown game ID", async () => {
-    expect(await createSeedGamePackageSource().load("unknown-game")).toStrictEqual({
-      kind: "not_found",
-    });
-  });
-});
-
 describe("loadGame", () => {
-  describe("with the seed source and the reference game", () => {
+  describe("with a source serving the reference game", () => {
     it("is ready at home 1st & 10 on its own 25, with the fixture's teams", async () => {
-      const result = await loadGame(createSeedGamePackageSource(), referenceGameId);
+      const result = await loadGame(referenceSource(), referenceGameId);
 
       expect(result.kind).toBe("ready");
       if (result.kind !== "ready") {
@@ -117,7 +92,7 @@ describe("loadGame", () => {
     });
 
     it("passes the package's game revision through unchanged", async () => {
-      const source = createSeedGamePackageSource();
+      const source = referenceSource();
       const response = await source.load(referenceGameId);
       const parsed = parseGamePackage(response.kind === "found" ? response.data : undefined);
 
@@ -131,13 +106,13 @@ describe("loadGame", () => {
     });
 
     it("resolves the ruleset named by the setup", async () => {
-      const result = await loadGame(createSeedGamePackageSource(), referenceGameId);
+      const result = await loadGame(referenceSource(), referenceGameId);
 
       expect(result).toMatchObject({ kind: "ready", ruleset: PROTOTYPE_RULESET });
     });
 
     it("calculates the output from an empty play log", async () => {
-      const result = await loadGame(createSeedGamePackageSource(), referenceGameId);
+      const result = await loadGame(referenceSource(), referenceGameId);
 
       expect(result).toMatchObject({
         kind: "ready",
@@ -146,8 +121,8 @@ describe("loadGame", () => {
     });
 
     it("gives the same JSON-safe result on every load", async () => {
-      const first = await loadGame(createSeedGamePackageSource(), referenceGameId);
-      const second = await loadGame(createSeedGamePackageSource(), referenceGameId);
+      const first = await loadGame(referenceSource(), referenceGameId);
+      const second = await loadGame(referenceSource(), referenceGameId);
 
       expect(second).toStrictEqual(first);
       expect(JSON.parse(JSON.stringify(first))).toStrictEqual(first);
@@ -161,7 +136,7 @@ describe("loadGame", () => {
   });
 
   it("reports an unknown game ID as not_found", async () => {
-    const result = await loadGame(createSeedGamePackageSource(), "unknown-game");
+    const result = await loadGame(referenceSource(), "unknown-game");
 
     expect(result).toStrictEqual({ kind: "not_found" });
   });

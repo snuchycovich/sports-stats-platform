@@ -19,6 +19,11 @@ type Labels = {
   readonly technicalDetails: string;
   readonly gameNotFound: string;
   readonly gameUnavailable: string;
+  readonly gamePackage: string;
+  readonly gameRevision: string;
+  readonly ruleset: string;
+  readonly statisticalPolicy: string;
+  readonly retrySync: string;
 };
 
 /** Live Capture labels in English. */
@@ -40,7 +45,20 @@ export const labels: Labels = {
   technicalDetails: "Technical details",
   gameNotFound: "Game not found",
   gameUnavailable: "The game could not be loaded. Check the connection and try again.",
+  gamePackage: "Game package",
+  gameRevision: "Game revision",
+  ruleset: "Ruleset",
+  statisticalPolicy: "Statistical policy",
+  retrySync: "Retry sync",
 };
+
+/** The sync state of a play, kept apart from its review state. */
+export const syncLabels = {
+  local: "Local",
+  pending: "Pending",
+  synced: "Synced",
+  conflict: "Conflict",
+} as const;
 
 export const rushLabels = {
   rush: "Rush",
@@ -121,6 +139,8 @@ export const reviewLabels = {
   reason: "Correction reason",
   reasonRequired: "Enter the reason for the correction.",
   saveCorrection: "Save correction",
+  playChanged:
+    "This play changed since you opened it. Review its latest revision, then correct it again.",
   history: "Revision history",
   close: "Close review",
   revision: (revision: number, summary: string, reason?: string) =>

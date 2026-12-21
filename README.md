@@ -41,6 +41,16 @@ pnpm --filter @stats/web preview   # serve the production build of the web app
 pnpm --filter @stats/api start     # start the built API (PORT defaults to 3000)
 ```
 
+The API keeps its data in memory and starts with no prepared game. To try the play and game-package routes, start it with a JSON array of game packages; `apps/api/prepared-games.example.json` holds the reference game:
+
+```sh
+PREPARED_GAMES_FILE=prepared-games.example.json pnpm --filter @stats/api start
+```
+
+The path is relative to `apps/api`. Every package is checked with the shared contract, and the API does not start if the file cannot be read or holds an invalid package. Browse the API reference at `http://localhost:3000/docs`, which reads `http://localhost:3000/openapi.json`.
+
+The web app downloads a game's package from the API the first time the game is opened, then reopens it from the device, offline included. It calls the API under the same-origin `/api` prefix; the Vite development and preview servers forward `/api` to `http://localhost:3000`, so start the API as above before opening `/games/ref-game/capture`. A deployment serves the API under `/api`, or sets `VITE_API_BASE_URL` to its URL when building the web app.
+
 ## Commands
 
 Run these from the repository root.
@@ -68,7 +78,7 @@ pnpm check:quality
   - `unit`: `packages/*/src/**/*.test.ts` and `apps/api/src/**/*.test.ts`. It also type-checks the package tests with `tsconfig.unit.json`, so `expectTypeOf` and `// @ts-expect-error` assertions fail the run.
   - `api`: `apps/api/src/**/*.int.test.ts`, API integration tests over real sockets, and the PostgreSQL suites described above.
   - `web`: `apps/web/src/**/*.test.{ts,tsx}`, web logic and React component tests with React Testing Library in jsdom. CSS imports resolve to empty modules there.
-- `pnpm test:e2e` runs the Playwright tests in `apps/web/e2e` in Chromium, against the production build of the web app: Playwright runs `vite build` and serves it with `vite preview` on port 4173. It is not part of `pnpm test`, because it needs the browser download.
+- `pnpm test:e2e` runs the Playwright tests in `apps/web/e2e` in Chromium. Start PostgreSQL with `docker compose up -d --wait` first. Playwright builds the web app and API, runs Vite preview on port 4173, and starts a separate API on port 4174 with a fresh PostgreSQL schema. The suite uses the Compose database by default; `DATABASE_URL` can point to another test database. It is not part of `pnpm test`, because it needs the browser download.
 - `pnpm smoke:api` checks the built API (`apps/api/dist/main.js`, so run `pnpm build` first): it must exit with code 1 on an invalid configuration, answer `GET /health` with 200, and stop on SIGTERM.
 - `pnpm lint` runs Oxlint on the whole repository with one root configuration (`.oxlintrc.json`, `correctness` rules as errors), including React rules for `apps/web`, Node rules for `apps/api`, and import restrictions: `packages/domain` cannot import UI or server frameworks, Node built-ins, or applications, and in `apps/web` only the seed game package source and tests may import `@stats/test-fixtures`. It also applies four SonarJS rules (loaded as an Oxlint JS plugin, which is in alpha) to `apps/`, `packages/`, and `scripts/`: `cognitive-complexity` (max 15), `no-duplicate-string` (threshold 3, not applied to tests), `no-identical-functions`, and `no-nested-conditional` (warning only). `eslint-plugin-sonarjs` declares `eslint` as a peer dependency, so pnpm installs ESLint transitively. It is not used for linting.
 - `pnpm format:check` verifies Oxfmt formatting without modifying files. `pnpm format` rewrites files. `docs/`, `.github/`, and the generated Drizzle migrations in `apps/api/drizzle/` are not formatted.
@@ -134,6 +144,7 @@ Both apps depend on `@stats/domain` and `@stats/contracts`. `@stats/contracts` d
 
 - [Project and scope](docs/project.md): product problem, users, delivery stages, and risks
 - [Getting started](docs/getting-started.md): the first development slice
+- [AI-assisted development](docs/development/ai-workflow.md): TDD workflow and usage pilot
 - [Technical architecture](docs/technical/architecture.md), [domain model](docs/technical/domain-model.md), and [synchronization](docs/technical/synchronization.md)
 - [Use cases](docs/use-cases.md), [personas](docs/personas.md), and [market](docs/market.md)
 - [Field capture](docs/field-capture.md) and [Mexican stat sheet](docs/mexican-stat-sheet.md)

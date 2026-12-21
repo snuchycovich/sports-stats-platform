@@ -65,6 +65,7 @@ const correctionOfPlay6: CorrectPlayCommand = deepFreeze({
   gameId,
   expectedPlayRevision: 1,
   play: play6Revision2,
+  reason: "Wrong yardage",
 });
 
 const appendAll = async (store: PlayStore, plays: readonly PlayRevision[]) => {
@@ -306,6 +307,79 @@ export const describePlayStoreContract = (name: string, createStore: PlayStoreFa
           await store.correctPlay({ ...correctionOfPlay6, commandId: "append-ref-play-6" }),
         ).toStrictEqual({ kind: "rejected_reused_id" });
         expect(await store.currentLog(gameId)).toStrictEqual(referenceGameBeforeCorrection);
+      });
+    });
+
+    describe("change history", () => {
+      it("records the game revision of every retained play revision", async () => {
+        await appendAll(store, referenceGameBeforeCorrection);
+        await store.correctPlay(correctionOfPlay6);
+
+        const rows = await query<{ play_id: string; revision: number; game_revision: number }>(
+          `SELECT play_id, revision, game_revision
+             FROM "${schema}"."play_revisions"
+            ORDER BY game_revision`,
+        );
+
+        expect(rows).toStrictEqual([
+          ...referenceGameBeforeCorrection.map((play, index) => ({
+            play_id: play.playId,
+            revision: play.revision,
+            game_revision: index + 1,
+          })),
+          { play_id: play6Revision2.playId, revision: 2, game_revision: 7 },
+        ]);
+      });
+
+      it("starts a game's supported changes at the revision it was created or prepared at", async () => {
+        await store.prepareGame({
+          setup: { ...referenceGameSetup, gameId: "later-game" },
+          gameRevision: 5,
+        });
+
+        const rows = await query<{ game_id: string; changes_from_revision: number }>(
+          `SELECT game_id, changes_from_revision FROM "${schema}"."games" ORDER BY game_id`,
+        );
+
+        expect(rows).toStrictEqual([
+          { game_id: "later-game", changes_from_revision: 5 },
+          { game_id: gameId, changes_from_revision: 0 },
+        ]);
+      });
+    });
+
+    describe("snapshot", () => {
+      const preparedAtRevisionZero = { setup: referenceGameSetup, gameRevision: 0 };
+
+      it("reads the package and the current plays of the game", async () => {
+        await store.prepareGame(preparedAtRevisionZero);
+        await appendAll(store, referenceGameBeforeCorrection);
+        await store.correctPlay(correctionOfPlay6);
+
+        const snapshot = await store.snapshot(gameId);
+
+        expect(snapshot?.gamePackage.gameRevision).toBe(7);
+        expect(snapshot?.gamePackage.setup.gameId).toBe(gameId);
+        expect(snapshot?.plays).toStrictEqual(referenceGameAfterCorrection);
+      });
+
+      it("finds nothing for a game without a package", async () => {
+        expect(await store.snapshot(gameId)).toBeUndefined();
+        expect(await store.snapshot("unknown-game")).toBeUndefined();
+      });
+
+      it("never mixes a game revision with the plays of another one while plays are appended", async () => {
+        await store.prepareGame(preparedAtRevisionZero);
+        const reader = open();
+
+        const [, ...snapshots] = await Promise.all([
+          appendAll(store, referenceGameBeforeCorrection),
+          ...Array.from({ length: 30 }, () => reader.snapshot(gameId)),
+        ]);
+
+        for (const snapshot of snapshots) {
+          expect(snapshot?.plays).toHaveLength(snapshot?.gamePackage.gameRevision ?? -1);
+        }
       });
     });
 

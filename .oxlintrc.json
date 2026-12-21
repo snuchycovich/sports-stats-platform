@@ -75,7 +75,7 @@
             "paths": [
               {
                 "name": "@stats/test-fixtures",
-                "message": "Only the Live Capture seed game package source and tests may use the fixtures (until ISSUE-027)."
+                "message": "Only tests may use the fixtures."
               }
             ]
           }
@@ -83,11 +83,7 @@
       }
     },
     {
-      "files": [
-        "apps/web/src/features/live-capture/game-package/seed-game-package-source.ts",
-        "apps/web/**/*.test.ts",
-        "apps/web/**/*.test.tsx"
-      ],
+      "files": ["apps/web/**/*.test.ts", "apps/web/**/*.test.tsx", "apps/web/e2e/**/*.ts"],
       "rules": {
         "no-restricted-imports": "off"
       }
