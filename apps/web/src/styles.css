@@ -1,13 +1,91 @@
 @import "tailwindcss";
 
-/* Design tokens: each one becomes utilities such as bg-possession, text-provisional, or min-h-touch. */
-@theme {
+/* Only the Latin subset: it covers English, Spanish, and French, and the service worker caches it. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2")
+    format("woff2");
+}
+
+/*
+ * Design tokens: each one becomes utilities such as bg-action, text-provisional, or min-h-touch.
+ * `static` keeps every token in the build, even before a component uses it.
+ */
+@theme static {
+  --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Surfaces and text. */
+  --color-canvas: #f8fafc;
+  --color-surface: #ffffff;
+  --color-ink: #0f172a;
+  --color-on-ink: #ffffff;
+  --color-muted: #475569;
+
+  /* Decorative separators only; controls use --color-control. */
+  --color-divider: #cbd5e1;
+  /* Borders that identify a button or a field. */
+  --color-control: #64748b;
+  /* Selection and focus, never a state. */
+  --color-action: #1d4ed8;
+  --color-on-action: #ffffff;
+
+  /* Tones: text on the page, badge background, and text on that badge. */
+  --color-success: #065f46;
+  --color-success-soft: #ecfdf5;
+  --color-on-success-soft: #065f46;
+  --color-attention: #92400e;
+  --color-attention-soft: #fffbeb;
+  --color-on-attention-soft: #92400e;
+  --color-error: #991b1b;
+  --color-error-soft: #fef2f2;
+  --color-on-error-soft: #991b1b;
+  --color-neutral: #334155;
+  --color-neutral-soft: #f1f5f9;
+  --color-on-neutral-soft: #334155;
+
   /* Team in possession of the ball. */
-  --color-possession: oklch(59.6% 0.145 163.225);
+  --color-possession: #0f172a;
   /* Results that are provisional until capture is closed and reviewed. */
-  --color-provisional: oklch(66.6% 0.179 58.318);
-  /* Validation and command errors. */
-  --color-error: oklch(57.7% 0.245 27.325);
-  /* Minimum size of a touch target for capture controls. */
+  --color-provisional: #334155;
+
+  /* Minimum size of a touch target, and the size of frequent capture controls. */
   --spacing-touch: 3rem;
+  --spacing-touch-lg: 4rem;
+  --radius-control: 0.25rem;
+  --radius-panel: 0.5rem;
+}
+
+@layer base {
+  /* Outdoor mode: the same components with stronger values. */
+  [data-contrast="high"] {
+    --color-canvas: #ffffff;
+    --color-ink: #000000;
+    --color-muted: #1e293b;
+    --color-divider: #000000;
+    --color-control: #000000;
+    --color-action: #1e3a8a;
+    --color-success: #064e3b;
+    --color-success-soft: #064e3b;
+    --color-on-success-soft: #ffffff;
+    --color-attention: #78350f;
+    --color-attention-soft: #78350f;
+    --color-on-attention-soft: #ffffff;
+    --color-error: #7f1d1d;
+    --color-error-soft: #7f1d1d;
+    --color-on-error-soft: #ffffff;
+    --color-neutral: #000000;
+    --color-neutral-soft: #ffffff;
+    --color-on-neutral-soft: #000000;
+    --color-possession: #000000;
+    --color-provisional: #000000;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+  }
 }

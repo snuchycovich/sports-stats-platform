@@ -22,7 +22,7 @@ pnpm install
 pnpm exec playwright install chromium
 ```
 
-The second command downloads the Chromium browser used by the end-to-end tests. It is needed once per machine.
+The second command downloads the Chromium browser used by the end-to-end tests. Run it again when a Playwright update changes the browser version; the tests then fail with `Executable doesn't exist`.
 
 To run the API tests that need PostgreSQL, start the local database defined in `compose.yaml` (PostgreSQL 18, data kept in memory) and pass its URL:
 
@@ -148,6 +148,7 @@ Both apps depend on `@stats/domain` and `@stats/contracts`. `@stats/contracts` d
 - [Technical architecture](docs/technical/architecture.md), [domain model](docs/technical/domain-model.md), and [synchronization](docs/technical/synchronization.md)
 - [Use cases](docs/use-cases.md), [personas](docs/personas.md), and [market](docs/market.md)
 - [Field capture](docs/field-capture.md) and [Mexican stat sheet](docs/mexican-stat-sheet.md)
+- [Design system](docs/ux/design-system.md): tokens, states, and shared web components
 - Decision records:
   - [ADR-001](docs/adr/ADR-001-choix-techniques-plateforme-statistiques.md): technical choices for the platform
   - [ADR-002](docs/adr/ADR-002-segmented-play-observation.md): segmented play observation from the first payload version
@@ -155,3 +156,6 @@ Both apps depend on `@stats/domain` and `@stats/contracts`. `@stats/contracts` d
   - [ADR-004](docs/adr/ADR-004-postgresql-access.md): PostgreSQL access with Drizzle ORM
   - [ADR-005](docs/adr/ADR-005-web-styling-tailwind.md): web styling with Tailwind CSS
   - [ADR-006](docs/adr/ADR-006-web-routing-react-router.md): web routing with React Router in library mode
+  - [ADR-007](docs/adr/ADR-007-resource-oriented-play-api.md): resource-oriented play API
+  - [ADR-008](docs/adr/ADR-008-openapi-contract-and-api-reference.md): OpenAPI contract and API reference
+  - [ADR-009](docs/adr/ADR-009-web-component-primitives.md): web component primitives, icons, and typeface

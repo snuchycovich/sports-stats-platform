@@ -12,6 +12,7 @@ export default mergeConfig(
       rolldownOptions: {
         input: {
           index: fromWebRoot("./index.html"),
+          "design-system": fromWebRoot("./design-system.html"),
           "e2e-projection": fromWebRoot("./e2e/read-browser-projection.ts"),
         },
         preserveEntrySignatures: "exports-only",
