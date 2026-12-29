@@ -4,6 +4,7 @@ export const labels = {
   online: "Online",
   offline: "Offline",
   highContrast: "High contrast",
+  close: "Close",
 };
 
 /** The states of the domain model; see docs/technical/domain-model.md. */
