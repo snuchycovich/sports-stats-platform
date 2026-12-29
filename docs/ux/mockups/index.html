@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capture mockups</title>
+<style>
+:root{--ink:#14171c;--soft:#4a515c;--line:#8b929d;--hair:#d5d9df;--bg:#fff;--alt:#f1f3f5;--act:#0b4fb3;--act-bg:#e3edfb;--warn:#6e4300;--warn-bg:#fff0cc;--bad:#9c1414;--bad-bg:#fde7e7;--gap:8px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:16px/1.35 system-ui,sans-serif;color:var(--ink);background:#c9ced6;display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit}
+button{min-height:48px;min-width:48px;padding:4px 10px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;touch-action:manipulation}
+button:active{background:var(--hair)}
+:focus-visible{outline:3px solid var(--act);outline-offset:1px}
+button[aria-pressed=true]{background:var(--act);border-color:var(--act);color:#fff;font-weight:700}
+.main{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+.link{border-color:transparent;text-decoration:underline;background:transparent}
+.danger{color:var(--bad);border-color:var(--bad)}
+input,select{min-height:48px;padding:4px 10px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);width:100%}
+h1,h2,h3,p{margin:0}h1{font-size:22px}h2{font-size:20px}h3{font-size:16px}
+#tools{background:#272c35;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;font-size:13px}
+#tools label{display:grid;gap:2px}
+#tools select,#tools button{min-height:36px;background:#fff;color:var(--ink);font-size:14px;width:auto}
+#script{background:#fff7d9;border-bottom:2px solid #b98a1c;padding:6px 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:15px;min-height:64px}
+#script:empty{display:none}#script button{min-height:36px;font-size:14px}
+#script table{border-collapse:collapse;font-size:13px}#script td,#script th{padding:2px 8px;text-align:left}
+#stage{flex:1;padding:16px;display:flex;justify-content:center;align-items:flex-start;overflow:auto;min-height:0}
+#fit{flex:none}
+#dev{position:relative;background:var(--bg);overflow:hidden;transform-origin:0 0;border-radius:10px;display:flex;flex-direction:column}
+#dev.tablet{width:1024px;height:704px}#dev.phone{width:375px;height:667px;--gap:6px}#dev.desktop{width:1280px;height:800px}
+body.full #stage{padding:0;overflow:hidden}body.full #fit{width:100%!important;height:100%!important}
+body.full #dev{width:100%;height:100%;transform:none!important;border-radius:0}
+body.full #tools{display:none}
+.cap{flex:1;display:grid;gap:var(--gap);padding:var(--gap);min-height:0}
+.tablet .cap,.desktop .cap{grid-template:auto minmax(0,1fr) auto auto/minmax(0,3fr) minmax(0,2fr);padding:10px 12px;gap:10px 14px}
+.tablet .head,.tablet .sum,.tablet .foot,.desktop .head,.desktop .sum,.desktop .foot{grid-column:1/-1}
+.phone .cap{grid-template-rows:auto minmax(0,1fr) auto auto}
+.head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;border-bottom:1.5px solid var(--line);padding-bottom:var(--gap)}
+.head .teams{font-weight:700;font-size:18px;margin-right:auto}
+.head button{font-weight:700}.phone .head{font-size:14px;gap:4px}.phone .head .teams{font-size:15px;width:auto}.phone .head button{padding:2px 7px;min-height:44px}
+.phone .head .sit{flex:1 0 100%}.prov{font-size:12px;color:var(--soft);font-weight:400;display:block}
+.sync.wait{background:var(--act-bg)}.sync.off{background:var(--warn-bg);color:var(--warn)}.sync.conf{background:var(--bad-bg);color:var(--bad)}
+.entry{display:contents}
+.left,.right{display:grid;gap:var(--gap);align-content:start;min-height:0}
+.row{display:grid;gap:var(--gap);grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
+.plays button{font-size:19px;font-weight:700;min-height:64px}.phone .plays button,.phone .dlg .plays button{font-size:15px;min-height:50px;padding:2px}
+.slots{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:row}
+.slot{text-align:left;min-height:60px;line-height:1.2;background:var(--alt)}.phone .slot{min-height:50px;font-size:14px;padding:2px 8px}
+.slot small{display:block;font-size:12px;color:var(--soft)}
+.slot[aria-pressed=true]{background:var(--act-bg);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--act)}
+.slot b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.slot[disabled]{opacity:1;color:var(--soft);cursor:default;border-style:dashed}
+.chips{display:grid;gap:var(--gap);grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:60px;height:264px;align-content:start}
+.phone .chips{grid-auto-rows:48px;height:102px}
+.chips button{line-height:1.15;overflow:hidden}.chips b{font-size:20px}.phone .chips{font-size:13px}.phone .chips button{padding:2px}.phone .chips b{font-size:16px}
+.chips small{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips .hint{grid-column:1/-1;color:var(--soft);align-self:center}
+.lab{font-size:14px;color:var(--soft);min-height:19px}.lab b{color:var(--ink)}
+.phone .lab{display:none}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+.pad button{font-size:24px;font-weight:700;min-height:68px}.phone .pad button{font-size:20px;min-height:44px}
+.quick button{font-weight:700;font-size:18px;min-height:60px}.phone .quick{height:102px;grid-template-columns:1fr 1fr;grid-auto-flow:row}.phone .quick button{min-height:48px}
+.hide{visibility:hidden}
+.sum{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:var(--gap);align-items:center;background:var(--alt);border-radius:6px;padding:var(--gap) 12px}
+.sum .txt{font-size:20px;font-weight:700;min-height:27px}.sum .msg{color:var(--bad);font-weight:700;min-height:21px;font-size:15px}
+.sum .main{min-height:60px;font-size:20px}
+.phone .sum{grid-template-columns:minmax(0,1fr) 104px;padding:6px 8px}.phone .sum .txt{font-size:15px;min-height:40px}.phone .sum .msg{font-size:13px;min-height:17px}.phone .sum .main{font-size:17px;min-height:56px}
+.foot{display:flex;gap:var(--gap);align-items:center}.foot .last{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phone .foot{font-size:14px;gap:4px}.phone .foot button{padding:2px 6px}.phone .foot .last{white-space:normal;font-size:12px;line-height:1.2;max-height:44px}
+.veil{position:absolute;inset:0;background:rgba(20,23,28,.55);display:flex;align-items:center;justify-content:center;z-index:2}
+.dlg{background:var(--bg);border-radius:10px;padding:14px;width:min(94%,560px);max-height:96%;overflow:auto;display:grid;gap:12px;outline:none}
+.dlg.wide{width:min(96%,940px)}.phone .dlg{width:100%;max-height:100%;border-radius:0;padding:8px;gap:8px}.phone .dlg.tall{height:100%;align-content:start}
+.dlg .top{display:flex;align-items:center;gap:8px}.dlg .top h2{margin-right:auto}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px}.phone .two{grid-template-columns:minmax(0,1fr);gap:6px}
+.dlg .chips,.rev .chips{height:128px}.phone .dlg .chips{height:102px}.dlg .pad button,.rev .pad button{min-height:48px}.phone .dlg .pad button{min-height:44px}.dlg .plays button,.rev .plays button{min-height:50px;font-size:17px;padding:2px}.dlg .sum .main{min-height:50px}
+.wrap{display:flex;flex-wrap:wrap;gap:6px}.phone .reasons button{font-size:13px;min-height:44px;padding:2px 8px}
+.list{display:grid;border-top:1.5px solid var(--hair)}
+.item{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:4px 10px;align-items:center;text-align:left;border:0;border-bottom:1.5px solid var(--hair);border-radius:0;padding:8px 4px;width:100%}
+.item[aria-current=true]{background:var(--act-bg)}
+.phone .item{grid-template-columns:26px minmax(0,1fr)}.phone .item .tags{grid-column:2}
+.tags{display:flex;gap:6px;flex-wrap:wrap;font-size:13px}.tag{border:1.5px solid var(--hair);border-radius:4px;padding:1px 6px;white-space:nowrap}
+.tag.w{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}.tag.b{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}.tag.a{background:var(--act-bg);border-color:var(--act);color:var(--act)}
+.note{padding:10px 12px;border-radius:6px;background:var(--alt)}.note.w{background:var(--warn-bg);color:var(--warn)}.note.b{background:var(--bad-bg);color:var(--bad)}
+table.st{border-collapse:collapse;width:100%}.st th,.st td{text-align:left;padding:7px 6px;border-bottom:1.5px solid var(--hair)}.phone .st{font-size:13px}
+.page{flex:1;overflow:auto;padding:18px 24px;display:grid;gap:14px;align-content:start}.phone .page{padding:12px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bar h1{margin-right:auto}
+.game{border-bottom:1.5px solid var(--hair);padding:14px 0;display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px 18px;align-items:center}
+.game.soon{border:2px solid var(--ink);border-radius:8px;padding:14px}.game .who{font-size:19px;font-weight:700}
+.phone .game{grid-template-columns:minmax(0,1fr)}
+.fld{display:grid;gap:3px;font-size:14px}.fld .err{color:var(--bad);min-height:18px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rev{flex:1;display:grid;grid-template-columns:430px minmax(0,1fr);min-height:0}.rev>div{overflow:auto;padding:16px 20px}.rev>div:first-child{border-right:1.5px solid var(--hair)}
+.rev .ed{display:grid;gap:12px;align-content:start}.rev .item{grid-template-columns:28px minmax(0,1fr)}.rev .item .tags{grid-column:2}
+.end{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div id="tools"></div><div id="script"></div>
+<div id="stage"><div id="fit"><div id="dev"></div></div></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const TEAM={L:{name:"Lobos",ab:"LOB"},H:{name:"Halcones",ab:"HAL"}};
+const ROSTER={
+ L:[[7,"Rivas","QB"],[12,"Ponce","QB"],[22,"Mora","RB"],[34,"Luna","RB"],[81,"Soto","WR"],[84,"Vega","WR"],[11,"Cruz","WR"],[88,"Pena","TE"],[52,"Nava","OL"],[64,"Rojas","OL"],[70,"Campos","OL"]],
+ H:[[9,"Ibarra","QB"],[21,"Leon","RB"],[28,"Duarte","RB"],[80,"Mejia","WR"],[83,"Solis","WR"],[15,"Franco","WR"],[87,"Tovar","TE"],[55,"Rios","OL"]]};
+const SP={rush:{l:"Rush",s:[["p1","Carrier",1]],y:1},comp:{l:"Complete",s:[["p1","Passer",1],["p2","Receiver",1]],y:1},inc:{l:"Incomplete",s:[["p1","Passer",1],["p2","Target (optional)",0]],y:0},kneel:{l:"Kneel-down",s:[["p1","Carrier (optional)",0]],y:1},spike:{l:"Spike",s:[["p1","Passer (optional)",0]],y:0}};
+const ROLE=(t,s)=>s=="p2"?"catch":t=="rush"||t=="kneel"?"run":"throw";
+const PREF={run:["RB","QB"],throw:["QB"],catch:["WR","TE","RB"]};
+const START={pos:"L",down:1,ball:25,line:35};
+const REASONS=["Wrong play","Wrong player","Wrong yards","Detail added","Other"];
+const SCRIPT=[["rush",22,null,4,"Rush by 22, gain of 4"],["comp",7,81,12,"Pass from 7, complete to 81, gain of 12"],["inc",7,null,null,"Pass from 7, incomplete"],["rush",34,null,-3,"Rush by 34, loss of 3"],["comp",7,84,18,"Pass from 7, complete to 84, gain of 18"],["rush",33,null,6,"Rush by 33, gain of 6 (33 is not on the roster)"],["inc",7,11,null,"Pass from 7 to 11, incomplete"],["comp",7,88,7,"Pass from 7, complete to 88, gain of 7"],["rush",22,null,5,"Rush by 22, gain of 5"],["rush",7,null,2,"Rush by 7, gain of 2"]];
+const blank=()=>({type:null,p1:null,p2:null,y:"",neg:false,act:"p1",num:""});
+let uid=0;
+const mk=(type,p1,p2,y,period=1,team="L")=>({id:++uid,type,p1,p2,y,period,team,rev:[]});
+const demo=()=>SCRIPT.slice(0,8).map(([t,a,b,y],i)=>mk(t,a,b,y,i<5?1:2));
+const S={screen:"capture",device:"tablet",sync:"wait",user:"league",full:false,plays:demo(),period:2,ctx:null,draft:blank(),more:false,msg:"",dlg:null,filter:"all",st:"L",rev:null,closed:false,run:null,resolved:false,
+ games:[{id:1,h:"Lobos",a:"Halcones",d:"Today",t:"15:00",v:"Campo Norte",ro:"",dev:"ready",soon:1,plays:0,vis:"Public"},{id:2,h:"Toros",a:"Linces",d:"2027-01-02",t:"11:00",v:"Estadio Sur",ro:"Linces",dev:"none",plays:0,vis:"Private"},{id:3,h:"Halcones",a:"Toros",d:"2027-01-03",t:"16:30",v:"Campo Norte",ro:"",dev:"ready",plays:0,vis:"Public"},{id:4,h:"Linces",a:"Lobos",d:"2026-12-19",t:"12:00",v:"Estadio Sur",ro:"",dev:"closed",plays:118,vis:"Public"}]};
+
+/* Football state: a simplified stand-in for the domain engine */
+const other=t=>t=="L"?"H":"L";
+const series=(pos,ball)=>({pos,down:1,ball,line:Math.min(100,ball+10)});
+const step=(s,p)=>{if(!s)return null;const ball=s.ball+(p.y||0);if(ball>=100||ball<=0)return null;if(ball>=s.line)return series(s.pos,ball);if(s.down<4)return{...s,down:s.down+1,ball};return series(other(s.pos),100-ball)};
+const same=(a,b)=>a&&b&&a.pos==b.pos&&a.down==b.down&&a.ball==b.ball&&a.line==b.line;
+const game=()=>{let s=START;const iss={};for(const p of S.plays){iss[p.id]=[];if(p.ctx){if(s&&!same(s,p.ctx))iss[p.id].push("Does not match the situation");s=p.ctx}const had=s;s=step(s,p);if(had&&!s)iss[p.id].push("Result not supported yet");for(const k of ["p1","p2"])if(p[k]!=null&&!find(p.team,p[k]))iss[p.id].push("Unresolved #"+p[k])}return{sit:S.ctx||s,iss}};
+const find=(t,n)=>ROSTER[t].find(r=>r[0]==n);
+const team=()=>S.dlg?.play?.team||(S.screen=="review"&&S.rev&&sel()?.team)||game().sit?.pos||S.plays.at(-1)?.team||"L";
+const who=(t,n)=>{const r=find(t,n);return r?`#${n} ${r[1]}`:`#${n} unresolved`};
+const sg=y=>y>0?"+"+y:String(y).replace("-","−");
+const desc=p=>p.type=="comp"?`Complete: ${who(p.team,p.p1)} to ${who(p.team,p.p2)}, ${sg(p.y)}`:p.type=="inc"?`Incomplete: ${who(p.team,p.p1)}${p.p2!=null?" to "+who(p.team,p.p2):""}`:SP[p.type].l+(p.p1!=null?`: ${who(p.team,p.p1)}`:"")+(SP[p.type].y?`, ${sg(p.y)}`:"");
+const ord=n=>["","1st","2nd","3rd","4th"][n];
+const spot=(s,ab)=>s.ball==50?"Midfield":(ab?TEAM[s.ball<50?s.pos:other(s.pos)].ab:TEAM[s.ball<50?s.pos:other(s.pos)].name)+" "+(s.ball<50?s.ball:100-s.ball);
+const dist=s=>s.line>=100?"goal":s.line-s.ball;
+const syncOf=p=>{const i=S.plays.indexOf(p),n=S.plays.length;if(S.sync=="conf"&&i==0&&!S.resolved)return"conflict";if(S.sync=="wait"&&i>=n-2)return"pending";if(S.sync=="off"&&i>=n-3)return"local";return"synced"};
+const syncText=()=>{const n=k=>S.plays.filter(p=>syncOf(p)==k).length;if(S.sync=="off")return["off",`Offline, ${n("local")} saved here`];if(n("conflict"))return["conf",`${n("conflict")} to resolve`];if(n("pending"))return["wait",`${n("pending")} to send`];return["ok","Synced"]};
+
+/* Draft */
+const cur=()=>S.dlg?.kind=="correct"?S.dlg.draft:S.screen=="review"&&S.rev?S.rev.draft:S.draft;
+const yval=d=>d.y===""?null:(d.neg?-1:1)*Number(d.y);
+const missing=d=>{if(!d.type)return["type","Choose a play"];for(const[k,l,r]of SP[d.type].s)if(r&&d[k]==null)return[k,`Missing: ${l.toLowerCase()}`];return SP[d.type].y&&d.y===""?["y","Missing: yards"]:null};
+const advance=d=>{const e=SP[d.type].s.find(([k,,r])=>r&&d[k]==null);d.num="";d.act=e?e[0]:SP[d.type].y?"y":(SP[d.type].s.find(([k])=>d[k]==null)||SP[d.type].s.at(-1))[0]};
+const lastPasser=()=>{const t=team();return S.plays.filter(p=>p.team==t&&["comp","inc"].includes(p.type)).at(-1)?.p1??null};
+const setType=(d,t)=>{const was=d.type,pass=x=>x=="comp"||x=="inc";if(was&&pass(was)!=pass(t)){d.p1=null;d.p2=null}if(!pass(t))d.p2=null;d.type=t;if(pass(t)&&d.p1==null)d.p1=lastPasser();if(!SP[t].y){d.y="";d.neg=false}else if(t=="kneel"&&d.y==="")d.neg=true;S.more=false;S.msg="";advance(d)};
+const pick=(d,n)=>{d[d.act]=n;S.msg="";advance(d)};
+const suggest=d=>{const t=team(),r=ROLE(d.type,d.act),rank={};S.plays.forEach((p,i)=>{if(p.team==t)for(const k of["p1","p2"])if(p[k]!=null&&ROLE(p.type,k)==r)rank[p[k]]=i+1});
+ return ROSTER[t].filter(x=>!(d.act=="p2"&&x[0]==d.p1)).map((x,i)=>({x,s:(rank[x[0]]||0)*100+(PREF[r].includes(x[2])?50-PREF[r].indexOf(x[2])*10:0)-i/100})).sort((a,b)=>b.s-a.s).map(o=>o.x)};
+const digit=(d,n)=>{if(!d.type){S.msg="Choose a play";return}S.msg="";if(d.act=="y"){if(d.quick){d.y="";d.quick=false}if(d.y.length<2)d.y=String(Number(d.y+n));return}if(d.num.length<2)d.num+=n;if(d.num.length==2&&find(team(),Number(d.num))){pick(d,Number(d.num));S.skipEnter=true}};
+const summary=d=>{if(!d.type)return"Choose a play";const t=team(),g=k=>d[k]==null?"…":who(t,d[k]),y=SP[d.type].y?", "+(d.y===""?(d.neg?"−…":"…"):sg(yval(d))):"";return d.type=="comp"?`Complete: ${g("p1")} to ${g("p2")}${y}`:d.type=="inc"?`Incomplete: ${g("p1")}${d.p2!=null?" to "+g("p2"):""}`:SP[d.type].l+(d.p1!=null||d.type=="rush"?": "+g("p1"):"")+y};
+const save=()=>{const d=cur(),m=missing(d);if(m){S.msg=m[1];if(m[0]!="type"){d.act=m[0];d.num=""}return}
+ const v={type:d.type,p1:d.p1,p2:d.p2,y:SP[d.type].y?yval(d):null};
+ const target=S.dlg?.kind=="correct"?S.dlg:S.screen=="review"?S.rev:null;
+ if(target){if(!target.reason){S.msg="Choose a reason";return}if(target.reason=="Other"&&!(target.text||"").trim()){S.msg="Enter the reason";return}
+  const p=S.plays.find(x=>x.id==target.id);p.rev.push({t:desc(p),r:target.reason=="Other"?target.text.trim():target.reason});Object.assign(p,v);S.msg="";
+  if(S.screen=="review")openRev(p.id);else S.dlg=S.dlg.from?{kind:"plays"}:null;return}
+ const p={...mk(v.type,v.p1,v.p2,v.y,S.period,team()),...(S.ctx?{ctx:S.ctx}:{})};S.plays.push(p);S.ctx=null;S.draft=blank();S.msg="";S.more=false;scored(p)};
+const toDraft=p=>({...blank(),type:p.type,p1:p.p1,p2:p.p2,y:p.y==null?"":String(Math.abs(p.y)),neg:p.y<0,act:SP[p.type].y?"y":"p1",quick:true});
+const openCorrect=(id,from)=>{const p=S.plays.find(x=>x.id==id);S.msg="";S.dlg={kind:"correct",id,play:p,draft:toDraft(p),reason:"",from,was:JSON.stringify(toDraft(p))}};
+const openRev=id=>{const p=S.plays.find(x=>x.id==id);S.msg="";S.rev=p?{id,draft:toDraft(p),reason:""}:null};
+const sel=()=>S.plays.find(p=>p.id==S.rev?.id);
+
+/* Test script */
+const scored=p=>{const r=S.run;if(!r||r.i>=SCRIPT.length)return;const e=SCRIPT[r.i],ok=p.type==e[0]&&p.p1==e[1]&&p.p2==e[2]&&(p.y??null)==e[3];r.log.push({ok,n:r.n,s:(Date.now()-r.t)/1000});r.i++;r.n=0;r.t=Date.now()};
+
+/* Views */
+const b=(l,a,v="",c="",x="")=>`<button type="button" data-a="${a}" data-v="${esc(v)}" class="${c}" ${x}>${l}</button>`;
+const on=c=>`aria-pressed="${!!c}"`;
+const parts=()=>{const d=cur(),t=d.type,ph=S.device=="phone",yOn=t&&SP[t].y;
+ const plays=S.more?`<div class="row plays">${b("Back","more")}${b("Kneel-down","type","kneel","",on(t=="kneel"))}${b("Spike","type","spike","",on(t=="spike"))}</div>`
+  :`<div class="row plays">${["rush","comp","inc"].map(k=>b(ph&&k!="rush"?{comp:"Comp.",inc:"Incomp."}[k]:SP[k].l,"type",k,"",on(t==k)+(ph&&k!="rush"?` aria-label="${SP[k].l}"`:""))).join("")}${b(t=="kneel"||t=="spike"?SP[t].l:"More","more","","",on(t=="kneel"||t=="spike"))}</div>`;
+ const ss=t?SP[t].s:[["p1","Player",0]];
+ const slot=([k,l])=>`<button type="button" class="slot" data-a="slot" data-v="${k}" ${on(t&&d.act==k)} ${ss.length==1?'style="grid-column:span 2"':""} ${t?"":"disabled"}><small>${l}</small><b>${d.act==k&&d.num?"#"+d.num+"_":d[k]!=null?who(team(),d[k]):"–"}</b></button>`;
+ const slots=`<div class="row slots">${ss.map(slot).join("")}<button type="button" class="slot" data-a="slot" data-v="y" ${on(t&&d.act=="y")} ${yOn?"":"disabled"}><small>${t&&!yOn?"No yards":"Yards"}</small><b>${d.y===""?(d.neg&&yOn?"−":"–"):sg(yval(d))}</b></button></div>`;
+ let chips='<span class="hint">Players appear here once a play is chosen.</span>';
+ if(t&&(d.act!="y"||!ph)){const slotAct=d.act=="y"?SP[t].s.at(-1)[0]:d.act,dd={...d,act:slotAct};let l=suggest(dd);const max=ph?(d.num?6:5):(S.dlg||S.screen=="review"?5:11);
+  if(d.num)l=l.filter(x=>String(x[0]).startsWith(d.num)).sort((a,c)=>(c[0]==d.num)-(a[0]==d.num));
+  chips=l.slice(0,d.num?max-1:max).map(x=>b(`<b>#${x[0]}</b><small>${x[1]} · ${x[2]}</small>`,"pick",x[0],"",on(d[slotAct]==x[0]))).join("")+(d.num?(find(team(),Number(d.num))?"":b(`<b>Use #${Number(d.num)}</b><small>unresolved</small>`,"pick",Number(d.num))):b("All players","all"))}
+ const quick=`<div class="row quick ${t&&!yOn?"hide":""}">${[10,15,20,25].map(n=>b(n,"quick",n)).join("")}</div>`;
+ const strip=ph&&t&&d.act=="y"?quick:`<div class="chips">${chips}</div>`;
+ const lab=`<p class="lab">Keypad: <b>${!t?"choose a play first":d.act=="y"?"yards":"jersey number of the "+SP[t].s.find(x=>x[0]==d.act)[1].replace(" (optional)","").toLowerCase()}</b></p>`;
+ const pad=`<div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>b(n,"dig",n)).join("")}${b("+/−","neg","","",on(d.neg)+' aria-label="Loss of yards"')}${b(0,"dig",0)}${b("⌫","del","","",'aria-label="Delete digit"')}</div>`;
+ return{left:`<div class="left">${plays}${slots}${strip}${ph?pad:""}</div>`,right:ph?"":`<div class="right">${lab}${quick}${pad}</div>`,sum:l=>`<div class="sum"><div><div class="txt" aria-live="polite">${esc(summary(d))}</div><div class="msg" role="alert">${esc(S.msg)}</div></div>${b(l,"save","","main")}</div>`}};
+const capture=()=>{const{sit}=game(),ph=S.device=="phone",[sc,sx]=syncText(),bg=S.dlg;
+ S.dlg=bg&&bg.kind!="correct"?bg:null;const m=S.msg;if(bg?.kind=="correct")S.msg="";const p=parts();S.dlg=bg;const l=S.plays.at(-1);
+ const sitT=sit?(ph?`${TEAM[sit.pos].ab} · ${ord(sit.down)} & ${dist(sit)} · ${spot(sit,1)}`:`${TEAM[sit.pos].name} ball · ${ord(sit.down)} & ${dist(sit)} · ${spot(sit)}`):"Set the situation";
+ const h=`<div class="cap"><div class="head"><span class="teams">${ph?"LOB – HAL":"Lobos – Halcones"}<span class="prov">Provisional</span></span>${b("Q"+S.period,"open","period")}${ph?"":b(sitT,"open","sit",sit?"":"sync off")}${b(ph?sx.replace(" saved here","").replace("Offline,","Offline ·"):sx,"open","sync","sync "+sc)}${ph?b(sitT,"open","sit","sit"+(sit?"":" sync off")):""}</div>${p.left}${p.right}${p.sum("Save")}<div class="foot"><span class="last">${l?"Latest: "+esc(desc(l)):"No play yet"}</span>${l?b("Correct","last"):""}${b("Plays","open","plays")}${b(ph?"Stats":"Statistics","open","stats")}${b("Game","open","game")}</div></div>`;S.msg=m;
+ return S.closed?`<div class="page"><h1>Capture closed</h1><p class="note w">Results are provisional until they are reviewed and validated. Plays waiting to be sent will still be sent.</p><div class="bar">${b("Review plays","open","plays","main")}${b("Statistics","open","stats")}${b("Back to games","go","games")}</div></div>`:h};
+const tags=p=>{const i=game().iss[p.id],s=syncOf(p);return`<span class="tags">${i.length?i.map(x=>`<span class="tag w">! ${esc(x)}</span>`).join(""):'<span class="tag">Complete</span>'}<span class="tag">${p.rev.length?`Corrected ×${p.rev.length}`:"Not reviewed"}</span><span class="tag ${s=="conflict"?"b":s=="synced"?"":"a"}">${{synced:"✓ Synced",pending:"↑ To send",local:"On this device",conflict:"⚠ Conflict"}[s]}</span></span>`};
+const listing=()=>{const g=game(),f={all:()=>true,todo:p=>g.iss[p.id].length,conf:p=>syncOf(p)=="conflict"},l=S.plays.filter(f[S.filter]);
+ return`<div class="wrap">${[["all","All"],["todo","To complete"],["conf","Conflicts"]].map(([k,n])=>b(`${n} (${S.plays.filter(f[k]).length})`,"filter",k,"",on(S.filter==k))).join("")}</div><div class="list">${[...l].reverse().map(p=>`<button type="button" class="item" data-a="play" data-v="${p.id}" ${S.rev?.id==p.id&&S.screen=="review"?'aria-current="true"':""}><b>${S.plays.indexOf(p)+1}</b><span>${esc(desc(p))}<br><small>Q${p.period}</small></span>${tags(p)}</button>`).join("")||'<p class="note">No play matches this filter.</p>'}</div>`};
+const conflict=p=>syncOf(p)=="conflict"?`<div class="note b"><b>This play was changed on another device.</b><p>Server: ${esc(desc({...p,y:(p.y||0)+1}))}<br>This device: ${esc(desc(p))}</p><div class="wrap" style="margin-top:8px">${b("Use the server version","res","server")}${b("Keep this device's version","res","mine")}</div></div>`:"";
+const reasons=t=>`<div class="wrap reasons" role="group" aria-label="Correction reason">${REASONS.map(r=>b(r,"reason",r,"",on(t.reason==r))).join("")}</div>${t.reason=="Other"?`<input data-i="text" aria-label="Reason" placeholder="Reason" value="${esc(t.text||"")}">`:""}`;
+const editor=t=>{const p=parts();return`${conflict(S.plays.find(x=>x.id==t.id))}<div class="two">${p.left}${p.right}</div>${reasons(t)}${p.sum(S.device=="phone"?"Save":"Save correction")}`};
+const stats=()=>{const t=S.st,r={},g=n=>r[n]??={c:0,ry:0,pc:0,pa:0,py:0,rc:0,ryd:0};for(const p of S.plays.filter(p=>p.team==t)){const a=p.p1==null||p.type=="kneel"||p.type=="spike"?"Team":who(t,p.p1);if(p.type=="rush"||p.type=="kneel"){g(a).c++;g(a).ry+=p.y}else{g(a).pa++;if(p.type=="comp"){g(a).pc++;g(a).py+=p.y;g(who(t,p.p2)).rc++;g(who(t,p.p2)).ryd+=p.y}}}
+ const e=Object.entries(r),sum=k=>e.reduce((n,[,v])=>n+v[k],0),row=(n,v)=>`<tr><th scope="row">${esc(n)}</th><td>${v.c?`${v.c} / ${v.ry}`:"–"}</td><td>${v.pa?`${v.pc}/${v.pa} / ${v.py}`:"–"}</td><td>${v.rc?`${v.rc} / ${v.ryd}`:"–"}</td></tr>`;
+ return`<div class="wrap">${["L","H"].map(k=>b(TEAM[k].name,"st",k,"",on(t==k))).join("")}</div>${e.length?`<table class="st"><thead><tr><th>Player</th><th>Rush att / yds</th><th>Pass comp/att / yds</th><th>Rec / yds</th></tr></thead><tbody>${e.map(([n,v])=>row(n,v)).join("")}${row("Team total",{c:sum("c"),ry:sum("ry"),pa:sum("pa"),pc:sum("pc"),py:sum("py"),rc:sum("rc"),ryd:sum("ryd")})}</tbody></table>`:'<p class="note">No statistics for this team yet.</p>'}<p class="lab">Provisional</p>`};
+const box=(t,body,c="",back="")=>`<div class="veil" data-a="veil"><div class="dlg ${c}" role="dialog" aria-modal="true" aria-label="${esc(t)}" tabindex="-1"><div class="top">${back}<h2>${esc(t)}</h2>${b("Close","close")}</div>${body}</div></div>`;
+const fld=(k,l,h,e="")=>`<label class="fld">${l}${h}<span class="err" role="alert">${e}</span></label>`;
+const dialog=()=>{const D=S.dlg;if(!D)return"";const g=game(),n=S.plays.findIndex(p=>p.id==D.id)+1;
+ switch(D.kind){
+ case"correct":return D.ask?box("Discard changes?",`<p>The correction of play ${n} is not saved.</p><div class="end">${b("Discard","discard","","danger")}${b("Keep editing","keep","","main")}</div>`):box(`Correct play ${n}`,editor(D),"wide tall",D.from?b("‹ Plays","back"):"");
+ case"plays":return box("Plays",listing(),"wide tall");
+ case"stats":return box("Statistics",stats(),"wide tall");
+ case"all":{const q=(D.q||"").toLowerCase();return box("All players",`<input data-i="q" aria-label="Search by number or name" placeholder="Number or name" value="${esc(D.q||"")}"><div class="chips" style="height:auto">${ROSTER[D.team].filter(x=>(x[0]+" "+x[1]).toLowerCase().includes(q)).sort((a,c)=>a[0]-c[0]).map(x=>b(`<b>#${x[0]}</b><small>${x[1]} · ${x[2]}</small>`,"pickall",x[0])).join("")||'<span class="hint">No player matches. Type the number on the keypad to save it as unresolved.</span>'}</div>`,"tall")}
+ case"period":return box("Period",`<p>Applies to the next plays until you change it.</p><div class="row">${[1,2,3,4].map(p=>b("Q"+p,"period",p,"",on(S.period==p))).join("")}</div>`);
+ case"sit":{const s=D.s;return box("Correct the situation",`<p>Saved with the next play. Use it after a touchdown, a kick, or a missed play.</p><div class="row">${["L","H"].map(k=>b(TEAM[k].name+" ball","sit","pos:"+k,"",on(s.pos==k))).join("")}</div><div class="row">${[1,2,3,4].map(k=>b(ord(k),"sit","down:"+k,"",on(s.down==k))).join("")}</div><div class="g2">${fld("dist","Yards to gain",`<input data-i="dist" inputmode="numeric" value="${esc(D.dist)}">`,D.err?.dist||"")}${fld("yl","Yard line (1–50)",`<input data-i="yl" inputmode="numeric" value="${esc(D.yl)}">`,D.err?.yl||"")}</div><div class="row">${["own","opp"].map(k=>b(k=="own"?"Own half":"Opponent half","sit","half:"+k,"",on(D.half==k))).join("")}</div><div class="end">${b("Apply","sitok","","main")}</div>`)}
+ case"sync":{const[k,t]=syncText();return box("Synchronization",`<p class="note ${k=="conf"?"b":k=="off"?"w":""}"><b>${t}</b><br>${{ok:"The server has every play.",wait:"These plays are saved on this device and will be sent automatically.",off:"You can keep capturing. Plays are saved on this device and sent when the connection returns.",conf:"A play was changed on another device. Choose which version to keep."}[k]}</p><div class="end">${k=="wait"?b("Send now","sendnow","","main"):k=="conf"?b("Show conflicts","conflicts","","main"):""}</div>`)}
+ case"game":return box("Game",`<table class="st"><tr><th>Venue</th><td>Campo Norte</td></tr><tr><th>Rosters</th><td>Lobos ${ROSTER.L.length} players, Halcones ${ROSTER.H.length} players</td></tr><tr><th>Ruleset</th><td>prototype-tackle/0.1.0</td></tr><tr><th>Statistical policy</th><td>prototype-rush-pass/0.1.0</td></tr></table><div class="end">${b("Back to games","go","games")}${b("End capture","open","close","danger")}</div>`);
+ case"close":{const id=S.plays.filter(p=>g.iss[p.id].length||syncOf(p)!="synced"),un=S.plays.filter(p=>g.iss[p.id].some(x=>x.startsWith("Unres"))).length,ot=S.plays.filter(p=>g.iss[p.id].some(x=>!x.startsWith("Unres"))).length,cf=S.plays.filter(p=>syncOf(p)=="conflict").length,pe=S.plays.filter(p=>["pending","local"].includes(syncOf(p))).length;
+  const r=(c,l,f)=>c?`<div class="bar"><span style="margin-right:auto">${l}: <b>${c}</b></span>${b("Show plays","closeshow",f)}</div>`:"";
+  return box("End capture?",`<p><b>${id.length} uncertain ${id.length==1?"play":"plays"}</b> of ${S.plays.length}. A play can have several reasons.</p>${r(un,"Unresolved player","todo")}${r(ot,"Situation to check","todo")}${r(cf,"Sync conflict","conf")}${r(pe,"Waiting to be sent","all")}<p class="note">You can close now. Results stay provisional and you can still review plays.</p><div class="end">${b("Continue capture","close")}${b("End capture","closeok","","main")}</div>`)}
+ case"warn":return box("Roster incomplete",`<p class="note w"><b>${esc(D.g.ro)} has no roster.</b> Plays will be recorded by jersey number, and player statistics will stay incomplete until the roster is added.</p><div class="end">${b("Continue without roster","prep",D.g.id)}${b("Complete roster","roster",D.g.id,"main")}</div>`);
+ case"early":return box("Start before game time?",`<p>${esc(D.g.h)} – ${esc(D.g.a)} is planned for ${esc(D.g.d)} at ${esc(D.g.t)}.</p><div class="end">${b("Cancel","close")}${b("Start capture","startok",D.g.id,"main")}</div>`);
+ case"del":return box("Delete game?",`<p>${esc(D.g.h)} – ${esc(D.g.a)} has no recorded play. Deleting it cannot be undone.</p><div class="end">${b("Cancel","close")}${b("Delete game","delok",D.g.id,"danger")}</div>`);
+ case"edit":{const f=D.f,e=D.err||{},club=S.user=="club",T=["Lobos","Halcones","Toros","Linces"],so=(k)=>`<select data-i="${k}"><option value="">Choose a team</option>${T.map(t=>`<option ${f[k]==t?"selected":""}>${t}</option>`).join("")}</select>`,inp=(k,ty="text")=>`<input data-i="${k}" type="${ty}" value="${esc(f[k])}">`;
+  return box(D.id?"Edit game":"New game",`<div class="g2">${club?fld("h","Your team",'<input value="Lobos" readonly>'):fld("h","Home team",so("h"),e.h)}${club?fld("a","Opponent name",inp("a"),e.a):fld("a","Away team",so("a"),e.a)}${fld("d","Date",inp("d","date"),e.d)}${fld("t","Time",inp("t","time"),e.t)}</div>${fld("v","Venue",inp("v"),e.v)}${club?'<p class="note">Club games are private. The opponent does not need a roster.</p>':`<div class="row">${["Public","Private"].map(v=>b(v,"vis",v,"",on(f.vis==v))).join("")}</div>`}<div class="end">${b("Cancel","close")}${b("Save game","editok","","main")}</div>`)}
+ case"roster":return box(`${D.team} roster`,`<p>Numbers apply to this game only.</p>${D.rows.length?`<table class="st"><tr><th>No.</th><th>Name</th><th>Position</th></tr>${D.rows.map(r=>`<tr><td>#${r[0]}</td><td>${esc(r[1]||"–")}</td><td>${esc(r[2]||"–")}</td></tr>`).join("")}</table>`:'<p class="note">No player yet.</p>'}<div class="g2">${fld("rn","Number",`<input data-i="rn" inputmode="numeric" value="${esc(D.rn||"")}">`,D.err||"")}${fld("rm","Name",`<input data-i="rm" value="${esc(D.rm||"")}">`)}</div>${fld("rp","Position (optional)",`<select data-i="rp"><option></option>${["QB","RB","WR","TE","OL","DL","LB","DB","K","P"].map(x=>`<option ${D.rp==x?"selected":""}>${x}</option>`).join("")}</select>`)}<div class="end">${b("Import CSV","csv")}${b("Add player","radd")}${b("Done","rdone","","main")}</div>`,"tall");
+ }return""};
+const games=()=>`<div class="page"><div class="bar"><h1>Games</h1>${b("New game","new","","main")}</div>${S.toast?`<p class="note" role="status">${esc(S.toast)}</p>`:""}<div>${S.games.map(g=>`<div class="game ${g.soon?"soon":""}"><div><b>${esc(g.d)}</b><br>${esc(g.t)}</div><div><div class="who">${esc(g.h)} – ${esc(g.a)}</div><div>${esc(g.v)} · ${esc(g.vis)}</div><div class="tags" style="margin-top:6px">${g.ro?`<span class="tag w">! ${esc(g.ro)}: no roster</span>`:'<span class="tag">Rosters complete</span>'}<span class="tag ${g.dev=="ready"?"a":""}">${{none:"Not prepared",ready:"✓ Ready offline",closed:"Closed · provisional"}[g.dev]}</span></div></div><div class="wrap">${g.dev=="none"?b("Prepare device","prepask",g.id):g.dev=="ready"?b("Start capture","start",g.id,g.soon?"main":""):b("Review","go","review")}${g.dev!="closed"?b("Edit","edit",g.id):""}${g.dev!="closed"?b("Roster","roster",g.id):""}${g.plays?b("Archive","arch",g.id):b("Delete","del",g.id)}</div></div>`).join("")}</div></div>`;
+const review=()=>{const p=sel();return`<div class="rev"><div><div class="bar" style="margin-bottom:12px"><h1>Review</h1>${b("Statistics","open","stats")}${b("Games","go","games")}</div>${listing()}</div><div class="ed">${p?`<h2>Play ${S.plays.indexOf(p)+1}: ${esc(desc(p))}</h2>${tags(p)}${editor(S.rev)}<h3>Revisions</h3><div class="list">${p.rev.map((r,i)=>`<div class="item"><b>${i+1}</b><span>${esc(r.t)}<br><small>Then corrected: ${esc(r.r)}</small></span></div>`).join("")}<div class="item"><b>${p.rev.length+1}</b><span>${esc(desc(p))} (current)</span></div></div>`:'<p class="note">Select a play.</p>'}</div></div>`};
+const tools=()=>{const o=(k,l,v)=>`<label>${l}<select data-t="${k}">${v.map(([a,n])=>`<option value="${a}" ${S[k]==a?"selected":""}>${n}</option>`).join("")}</select></label>`;
+ return o("screen","Screen",[["games","Game list"],["capture","Capture"],["review","Review"]])+o("device","Layout",[["tablet","Tablet landscape"],["phone","Phone portrait"],["desktop","Desktop"]])+o("sync","Sync state",[["synced","Synced"],["wait","Waiting"],["off","Offline"],["conf","Conflict"]])+o("user","User",[["league","League"],["club","Club"]])+b("Run the ten-play test","run")+b("Reset data","reset")+b("Fill the window","full")};
+const script=()=>{const r=S.run,x=S.full?b("Show the tools","unfull"):"";if(!r)return x;if(r.i<SCRIPT.length)return`<b>Play ${r.i+1} of 10</b><span>${SCRIPT[r.i][4]}</span><span>${r.log.length?`Previous: ${r.log.at(-1).ok?"correct":"different from the script"}, ${r.log.at(-1).n} touches, ${r.log.at(-1).s.toFixed(1)} s`:""}</span>${b("Stop","stop")}${x}`;
+ const ok=r.log.filter(l=>l.ok).length,med=a=>{const s=[...a].sort((p,q)=>p-q);return(s[4]+s[5])/2};return`<b>${ok} of 10 correct</b><span>Median ${med(r.log.map(l=>l.n))} touches and ${med(r.log.map(l=>l.s)).toFixed(1)} s; longest ${Math.max(...r.log.map(l=>l.s)).toFixed(1)} s.</span><span>Now correct the latest play: the gain was 3, not 2. Then find the rushing yards of 22.</span>${b("Close test","stop")}${x}`};
+let kb=false;
+const render=()=>{const k=document.activeElement,key=k?.dataset?.i?`[data-i="${k.dataset.i}"]`:kb&&k?.dataset?.a?`[data-a="${k.dataset.a}"][data-v="${k.dataset.v}"]`:null,pos=k?.selectionStart,had=!!$(".dlg"),sc=$(".dlg")?.scrollTop;
+ if(S.full&&S.device!="desktop")S.device=innerWidth<700||innerHeight>innerWidth?"phone":"tablet";
+ if(S.screen=="review"&&S.device!="desktop"&&!S.dlg){S.screen="capture";S.dlg={kind:"plays"}}
+ document.body.classList.toggle("full",S.full);$("#tools").innerHTML=tools();$("#script").innerHTML=script();
+ const d=$("#dev");d.className=S.device;d.innerHTML=(S.screen=="games"?games():S.screen=="review"?review():capture())+dialog();fit();
+ if(key){const e=d.querySelector(key);e?.focus();if(pos!=null&&e?.setSelectionRange&&e.type=="text")e.setSelectionRange(pos,pos)}else if(S.dlg&&!had)$(".dlg").focus();if(had&&$(".dlg"))$(".dlg").scrollTop=sc};
+const fit=()=>{const f=$("#fit"),d=$("#dev");if(S.full){d.style.transform="";return}const w=d.offsetWidth,h=d.offsetHeight,z=Math.min(1,(innerWidth-32)/w);d.style.transform=`scale(${z})`;f.style.width=w*z+"px";f.style.height=h*z+"px"};
+const g4=v=>S.games.find(g=>g.id==v);
+const closeDlg=()=>{const D=S.dlg;if(!D)return;if(D.kind=="correct"&&!D.ask&&(JSON.stringify(D.draft)!=D.was&&["type","p1","p2","y","neg"].some(k=>D.draft[k]!==JSON.parse(D.was)[k])||D.reason)&&!D.ask){D.ask=1;return}S.msg="";S.dlg=D.kind=="all"?D.ret:null};
+const A={
+ type:v=>setType(cur(),v),more:()=>S.more=!S.more,slot:v=>{const d=cur();d.act=v;d.num="";S.msg=""},pick:v=>{const d=cur();if(d.act=="y")d.act=SP[d.type].s.at(-1)[0];pick(d,+v)},
+ all:()=>{const d=cur();if(d.act=="y")d.act=SP[d.type].s.at(-1)[0];const t=team();S.dlg={kind:"all",team:t,ret:S.dlg}},pickall:v=>{S.dlg=S.dlg.ret;pick(cur(),+v)},
+ quick:v=>{const d=cur();if(!d.type){S.msg="Choose a play";return}d.y=v;d.quick=true;S.msg="";if(!missing(d))d.act="y"},dig:v=>digit(cur(),v),neg:()=>{const d=cur();if(d.type&&SP[d.type].y)d.neg=!d.neg},del:()=>{const d=cur();d.quick=false;if(d.act=="y")d.y=d.y.slice(0,-1);else if(d.num)d.num=d.num.slice(0,-1);else d[d.act]=null},
+ save,last:()=>openCorrect(S.plays.at(-1).id),reason:v=>{(S.dlg||S.rev).reason=v;S.msg=""},
+ open:v=>{S.msg="";if(v=="sit"){const s=game().sit||{pos:team(),down:1,ball:25,line:35};S.dlg={kind:v,s:{...s},dist:String(s.line-s.ball),yl:String(s.ball<=50?s.ball:100-s.ball),half:s.ball<=50?"own":"opp"}}else S.dlg={kind:v}},
+ close:closeDlg,veil:closeDlg,discard:()=>{S.dlg=S.dlg.from?{kind:"plays"}:null;S.msg=""},keep:()=>S.dlg.ask=0,back:()=>{const D=S.dlg;closeDlg();if(!S.dlg)S.dlg={kind:"plays"};else D.from=1},
+ period:v=>{S.period=+v;S.dlg=null},sit:v=>{const[k,x]=v.split(":");if(k=="half")S.dlg.half=x;else S.dlg.s[k]=k=="down"?+x:x},
+ sitok:()=>{const D=S.dlg,di=Number(D.dist),yl=Number(D.yl),e={};if(!Number.isInteger(yl)||yl<1||yl>50)e.yl="Enter 1 to 50.";const ball=D.half=="own"?yl:100-yl;if(!Number.isInteger(di)||di<1||di>99)e.dist="Enter 1 to 99.";D.err=e;if(e.yl||e.dist)return;S.ctx={pos:D.s.pos,down:D.s.down,ball,line:Math.min(100,ball+di)};if(S.draft.type&&D.s.pos!=S.draftTeam)S.draft=blank();S.dlg=null},
+ filter:v=>S.filter=v,play:v=>S.screen=="review"?openRev(+v):openCorrect(+v,1),st:v=>S.st=v,
+ res:v=>{const p=S.plays[0];if(v=="server"){p.rev.push({t:desc(p),r:"Server version kept"});p.y=(p.y||0)+1}S.resolved=true;if(S.screen=="review")openRev(p.id);else S.dlg={kind:"plays"}},
+ sendnow:()=>{S.sync="synced";S.dlg=null},conflicts:()=>{S.filter="conf";S.dlg={kind:"plays"}},closeshow:v=>{S.filter=v;S.dlg={kind:"plays"}},closeok:()=>{S.closed=true;S.dlg=null},
+ go:v=>{S.dlg=null;S.toast="";S.screen=v;if(v=="review"){S.closed=false;if(S.device=="desktop")openRev(S.plays.at(-1)?.id)}},
+ prepask:v=>{const g=g4(v);if(g.ro)S.dlg={kind:"warn",g};else A.prep(v)},prep:v=>{const g=g4(v);g.dev="ready";S.dlg=null;S.toast=`${g.h} – ${g.a} is stored on this device and ready offline.`},
+ start:v=>{const g=g4(v);if(g.soon)A.startok();else S.dlg={kind:"early",g}},startok:()=>{S.toast="";S.dlg=null;S.closed=false;S.screen="capture";if(S.device=="desktop")S.device="tablet"},
+ new:()=>S.dlg={kind:"edit",f:{h:S.user=="club"?"Lobos":"",a:"",d:"",t:"",v:"",vis:S.user=="club"?"Private":"Public"}},edit:v=>{const g=g4(v);S.dlg={kind:"edit",id:g.id,f:{...g,d:g.d=="Today"?"2026-12-29":g.d}}},vis:v=>S.dlg.f.vis=v,
+ editok:()=>{const D=S.dlg,f=D.f,e={};if(S.user=="club")f.h="Lobos";if(!f.h)e.h="Choose a team.";if(!f.a.trim())e.a="Enter the opponent.";else if(f.a==f.h)e.a="Teams must be different.";if(!f.d)e.d="Choose a date.";if(!f.t)e.t="Choose a time.";if(!f.v.trim())e.v="Enter the venue.";D.err=e;if(Object.keys(e).length)return;const x=D.id&&g4(D.id);if(x)Object.assign(x,f,{d:x.soon?"Today":f.d});else S.games.splice(1,0,{...f,id:Date.now(),ro:S.user=="club"?"":f.a,dev:"none",plays:0});S.toast="Game saved.";S.dlg=null},
+ del:v=>S.dlg={kind:"del",g:g4(v)},delok:v=>{S.games=S.games.filter(g=>g.id!=v);S.toast="Game deleted.";S.dlg=null},arch:v=>{S.games=S.games.filter(g=>g.id!=v);S.toast="Game archived."},
+ roster:v=>{const g=g4(v);S.dlg={kind:"roster",g,team:g.ro||g.h,rows:g.ro?[]:ROSTER.L.map(r=>[...r])}},csv:()=>{S.dlg.rows=ROSTER.H.map(r=>[...r]);S.dlg.err=""},
+ radd:()=>{const D=S.dlg,n=Number(D.rn);if(!(D.rn||"").trim()||!Number.isInteger(n)||n<0||n>99){D.err="Enter 0 to 99.";return}if(D.rows.some(r=>r[0]==n)){D.err=`#${n} is already used.`;return}D.rows.push([n,D.rm||"",D.rp||""]);D.err=D.rn=D.rm=D.rp=""},rdone:()=>{const D=S.dlg;if(D.rows.length&&D.g.ro==D.team)D.g.ro="";S.dlg=null},
+ run:()=>{reset(true);S.screen="capture";if(S.device=="desktop")S.device="tablet";S.sync="synced";S.run={i:0,n:0,t:Date.now(),log:[]}},stop:()=>S.run=null,reset:()=>reset(false),full:()=>S.full=true,unfull:()=>S.full=false};
+const reset=empty=>{S.plays=empty?[]:demo();S.period=empty?1:2;S.ctx=null;S.draft=blank();S.dlg=null;S.msg="";S.more=false;S.closed=false;S.run=null;S.resolved=false;S.filter="all";S.rev=null;if(S.screen=="review")openRev(S.plays.at(-1)?.id)};
+document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t||t.disabled||(t.classList.contains("veil")&&e.target!=t))return;kb=e.detail==0;if(S.run&&$("#dev").contains(t))S.run.n++;S.skipEnter=false;S.draftTeam=team();A[t.dataset.a](t.dataset.v);if(!kb)document.activeElement?.blur?.();render()});
+document.addEventListener("input",e=>{const i=e.target.dataset.i;if(i){const D=S.dlg;if(D?.kind=="edit")D.f[i]=e.target.value;else if(i=="text")(D||S.rev).text=e.target.value;else D[i]=e.target.value;if(i=="q")render();return}});
+document.addEventListener("change",e=>{const k=e.target.dataset.t;if(!k)return;S[k]=e.target.value;S.dlg=null;S.msg="";if(k=="sync")S.resolved=false;if(k=="screen"){S.toast="";if(S.screen=="review"){S.device="desktop";openRev(S.plays.at(-1)?.id)}else if(S.screen=="capture"&&S.device=="desktop")S.device="tablet"}if(k=="device"&&S.screen=="review"&&S.device!="desktop")S.screen="capture";if(k=="device"&&S.device=="desktop"&&S.screen=="capture"){S.screen="review";openRev(S.plays.at(-1)?.id)}render()});
+document.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const inp=e.target.closest("input,select");
+ if(e.key=="Escape"){if(S.dlg)closeDlg();else if(S.screen=="capture"){S.draft=blank();S.msg=""}else return}
+ else if(inp)return;
+ else{const live=S.dlg?.kind=="correct"&&!S.dlg.ask||!S.dlg&&(S.screen=="capture"&&!S.closed||S.screen=="review"&&S.rev),d=cur(),k=e.key.toLowerCase();
+  if(S.screen=="review"&&!S.dlg&&(k=="arrowdown"||k=="arrowup")){const i=S.plays.indexOf(sel())+(k=="arrowup"?1:-1);if(S.plays[i])openRev(S.plays[i].id)}
+  else if(!live)return;
+  else if(/^\d$/.test(k))digit(d,k);else if(k=="-")A.neg();else if(k=="backspace")A.del();
+  else if(k=="r"||k=="c"||k=="i")setType(d,{r:"rush",c:"comp",i:"inc"}[k]);
+  else if(k=="enter"){if(kb&&e.target.closest("button"))return;if(S.skipEnter){S.skipEnter=false}else if(d.type&&d.act!="y"&&d.num)pick(d,Number(d.num));else save()}
+  else if(S.dlg||S.screen!="capture")return;
+  else if(k=="l"&&S.plays.length)A.last();else if(k=="h")A.open("plays");else if(k=="t")A.open("stats");else return;
+  if(S.run)S.run.n++;if(k!="enter"&&!/^\d$/.test(k))S.skipEnter=false}
+ e.preventDefault();kb=false;render()});
+document.addEventListener("keyup",e=>{if(e.key=="Tab")kb=true});
+addEventListener("resize",()=>S.full?render():fit());
+const q=new URLSearchParams(location.hash.slice(1));
+if(!location.hash&&(innerWidth<700||matchMedia("(pointer:coarse)").matches))S.full=true;
+for(const k of["device","sync","user"])if(q.get(k))S[k]=q.get(k);
+if(q.get("screen"))S.screen=q.get("screen");if(S.screen=="review"){S.device="desktop";openRev(S.plays.at(-1).id)}
+if(q.get("open")=="correct")openCorrect(S.plays.at(-1).id);else if(q.get("open")=="warn")A.prepask(2);else if(q.get("open")=="new")A.new();else if(q.get("open"))A.open(q.get("open"));
+render();
+</script>
+</body>
+</html>

@@ -8,7 +8,7 @@ Tablet landscape is the primary layout. Phone portrait provides the same essenti
 
 ## Live Capture
 
-The persistent screen contains the current period, optional clock, score, possession, down, distance, ball position, frequent play actions, yards entry, recent players, synchronization state, and recent play history. The ruleset determines which actions are available.
+The persistent screen contains the current period, optional clock, score, possession, down, distance, ball position, frequent play actions, yards entry, suggested players, a synchronization summary, and the latest play. The full play list and the statistics open in dialogs that keep the current entry, and no block may move the entry form. The ruleset determines which actions are available.
 
 Frequent actions appear as large touch targets and keyboard shortcuts. An exceptional-action panel may contain rare events, but saving a common play must not require page navigation or nested menus. The interface carries forward possession, context, direction, and recently used players when safe. The operator can override any inferred value.
 
@@ -24,7 +24,7 @@ A minimal observation records:
 
 Yards are whole numbers and are required for runs and complete passes; an incomplete pass has none. Until the situation engine bounds them by ball position, a single play accepts from −(field length − 1) to field length − 1 yards (−99 to 99 on a 100-yard field), since a play cannot cover the whole field. The field length comes from the ruleset.
 
-Unknown values are explicit. Saving a minimal play updates the provisional game, places the command in the outbox, and immediately prepares the next context. The recent-play list keeps incomplete states visible and allows correction of the latest play without leaving the screen.
+Unknown values are explicit. Saving a minimal play updates the provisional game, places the command in the outbox, and immediately prepares the next context. The latest play can be corrected without leaving the screen. The play list, one touch away, keeps incomplete states visible. See the [target capture flows](ux/capture-flows.md).
 
 ## Review Mode
 
