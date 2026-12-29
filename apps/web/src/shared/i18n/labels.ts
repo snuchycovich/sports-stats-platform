@@ -3,4 +3,5 @@ export const labels = {
   appName: "Statika",
   online: "Online",
   offline: "Offline",
+  highContrast: "High contrast",
 };

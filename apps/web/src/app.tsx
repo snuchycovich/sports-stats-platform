@@ -14,6 +14,7 @@ import type {
 } from "./features/live-capture";
 import type { CaptureScreenProps } from "./features/live-capture/types/capture-screen-props";
 import { ConnectionStatus } from "./shared/components/ConnectionStatus";
+import { ContrastToggle } from "./shared/components/ContrastToggle";
 import { labels } from "./shared/i18n/labels";
 
 const captureRoute = (gameId: string): string => `/games/${encodeURIComponent(gameId)}/capture`;
@@ -141,7 +142,10 @@ export const App = () => (
   <BrowserRouter>
     <header className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
       <span className="font-semibold">{labels.appName}</span>
-      <ConnectionStatus />
+      <div className="flex items-center gap-3">
+        <ConnectionStatus />
+        <ContrastToggle />
+      </div>
     </header>
     <Routes>
       <Route path="/" element={<Navigate to={captureRoute(DEFAULT_GAME_ID)} replace />} />
