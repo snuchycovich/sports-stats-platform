@@ -1,6 +1,7 @@
 import { Sun } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { labels } from "../i18n/labels";
+import { Button } from "./Button";
 
 type ContrastMode = "standard" | "high";
 
@@ -34,14 +35,8 @@ export const ContrastToggle = () => {
   };
 
   return (
-    <button
-      type="button"
-      aria-pressed={mode === "high"}
-      className="inline-flex min-h-touch min-w-touch items-center gap-2 rounded-control border border-control bg-surface px-3 font-semibold text-ink focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-action aria-pressed:border-action aria-pressed:bg-action aria-pressed:text-on-action"
-      onClick={toggle}
-    >
-      <Sun aria-hidden="true" className="size-5 shrink-0" />
+    <Button icon={Sun} pressed={mode === "high"} onClick={toggle}>
       {labels.highContrast}
-    </button>
+    </Button>
   );
 };
