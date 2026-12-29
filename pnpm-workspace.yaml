@@ -4,6 +4,8 @@ packages:
 overrides:
   # GHSA-ghv9-86vm-4v8m, via eslint; 8.x is outside eslint's ^7 range
   cross-spawn: ^7.1.2
+  # GHSA-67mh-4wv8-2f99, via drizzle-kit
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
 allowBuilds:
   esbuild: false
   lefthook: false
