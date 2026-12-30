@@ -26,6 +26,13 @@ Yards belong to segments and are whole numbers: a run or a complete pass require
 
 A game roster entry may carry a playing position: `QB`, `RB`, `WR`, `TE`, or `OL`. It is optional for every entry, because some leagues only confirm the roster and positions on game day. A position only helps capture suggest players; it never changes attribution or statistics. Defensive and special teams positions come with their outcomes.
 
+`suggestPlayers` orders the players offered for one slot of a play family—the ball carrier of a rush, or the passer or receiver of a pass, where the target of an incomplete pass counts as a receiver:
+
+1. The players and unresolved jersey numbers that the same team used most recently in that slot, each once. Kneel-downs and spikes are not counted.
+2. The other roster players whose position usually fills the slot—`RB` then `QB` for a ball carrier, `QB` for a passer, and `WR`, `TE`, then `RB` for a receiver—by position, then jersey number.
+
+Without positions, the suggestions rely on recent use only.
+
 ## Ordered log and revisions
 
 Each play has a stable ID, `gameId`, `orderKey`, current `revision`, `payloadVersion`, period and optional clock, observed context, play family, outcome, segments, penalties, contribution data, optional note, source, and author metadata. A participant may be represented temporarily by an observed jersey number without inventing a player identity. `orderKey` is independent of display number, clock, and UUID. References use stable IDs.

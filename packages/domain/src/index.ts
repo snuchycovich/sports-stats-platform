@@ -59,6 +59,8 @@ export type {
 } from "./play-draft";
 export type { CaptureCompleteness, PlayRevision, ReviewStatus } from "./play-revision";
 export type { PlayerAttribution } from "./player-attribution";
+export { suggestPlayers } from "./player-suggestions";
+export type { PlayerSuggestion, SuggestionSlot } from "./player-suggestions";
 export { netYards, nextSituation } from "./progression";
 export type { SituationProgress } from "./progression";
 export { PROTOTYPE_RULESET, findRuleset, maxYardLine } from "./ruleset";
