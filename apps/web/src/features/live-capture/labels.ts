@@ -172,3 +172,10 @@ export const closingLabels = {
 export const uncertaintyLabels = {
   list: "Uncertainty",
 } as const;
+
+export const keypadLabels = {
+  deleteDigit: "Delete digit",
+  changeSign: "Change sign",
+  yards: "Yards",
+  quickYards: (yards: number) => `${yards} yards`,
+} as const;
