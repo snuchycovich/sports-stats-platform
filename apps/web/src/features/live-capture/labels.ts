@@ -196,3 +196,16 @@ export const actionPadLabels = {
   more: "More",
   back: "Back",
 } as const;
+
+export const pickerLabels = {
+  jerseyNumber: "Jersey number",
+  players: "Players",
+  player: (jersey: number, name?: string, position?: string) =>
+    [`#${jersey}`, name, position].filter((part) => part !== undefined).join(" "),
+  unresolved: (jersey: number) => `#${jersey} unresolved`,
+  useUnresolved: (jersey: number) => `Use #${jersey}, unresolved`,
+  allPlayers: "All players",
+  roster: "Roster",
+  searchPlayers: "Search players",
+  onField: "On field",
+} as const;
