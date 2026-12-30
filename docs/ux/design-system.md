@@ -8,13 +8,13 @@ This page explains how to use the design system. The code is the reference for e
 
 ## Gallery
 
-The gallery shows every shared component with its states. Start the web app and open `http://localhost:5173/design-system.html`:
+The gallery shows every shared and capture component with its states. Start the web app and open `http://localhost:5173/design-system.html`:
 
 ```sh
 pnpm --filter @stats/web dev
 ```
 
-Only the development server and the end-to-end build serve it; the production build does not contain it. `apps/web/e2e/design-system.spec.ts` checks it with axe, on a phone and a tablet and in both contrast modes, and also checks touch targets and keyboard behavior. Its source is `apps/web/e2e/design-system/gallery.tsx`.
+Only the development server and the end-to-end build serve it; the production build does not contain it. `apps/web/e2e/design-system.spec.ts` checks it with axe, on a phone, a tablet, and a desktop and in both contrast modes, and also checks touch targets and keyboard behavior. Its source is `apps/web/e2e/design-system/gallery.tsx`.
 
 ## Color
 
@@ -107,9 +107,36 @@ Notes:
 
 ## Add or change a component
 
-1. Write its test in `apps/web/src/shared/components/`.
+1. Write its test in `apps/web/src/shared/components/`, or in `apps/web/src/features/live-capture/components/capture/` for a capture component.
 2. Build it with tokens only.
-3. Add it to the gallery with every state, and to `COMPONENTS` in `design-system.spec.ts`.
+3. Add it to the gallery with every state, and to `COMPONENTS` or `CAPTURE_COMPONENTS` in `design-system.spec.ts`.
 4. Update this page.
 
-Capture-specific components are built on top of these in #94 (`ISSUE-071`).
+## Capture components
+
+Built on the shared components in #94 (`ISSUE-071`) for the zones of [Flow 2](capture-flows.md#flow-2--capture-a-play). They are in `apps/web/src/features/live-capture/components/capture/`. They show states that the domain and the synchronization give them, and never compute those states again.
+
+| Component | Use | States and options |
+| --- | --- | --- |
+| `SituationBar` | Header: teams, possession, down and distance, ball position | Unknown situation; optional period, clock, and score; optional edit actions for the situation and the period |
+| `ActionPad` | Plays zone: Rush, Complete, Incomplete, and More with Kneel-down and Spike | Selected play (`pressed`); More shown |
+| `PlayerPicker` | Players zone: one player slot | Suggestions from `suggestPlayers`; a jersey number that filters them; an unresolved number; All players; optional on-field players |
+| `Keypad` | Digits, delete, and an optional sign, for yards and jersey numbers | With or without sign; `disabled` |
+| `YardsInput` | Yards zone: quick values and the keypad | Loss; `disabled` |
+| `PlayTimeline` | The plays in order with their states | Completeness, review, sync, uncertainty, conflict explanation; optional review action |
+| `UncertaintyBadges` | The reasons from `listPlayUncertainty` that keep one play uncertain | Every `UncertaintyReason`; a conflict in the error tone |
+
+Notes:
+
+- The clock is optional. Capture is not linked to the officials' clock, so `SituationBar` shows it only when the operator gives it, and nothing requires it.
+- Period, clock, score, and on-field players are props that the screen passes when it knows them; the domain does not compute them yet.
+- `YardsInput` and `PlayerPicker` take keys in a field with `inputMode="none"`, so frequent entry never opens the device keyboard.
+- The gallery shows the `SituationBar` examples in tabs, because each bar is a `Situation` landmark and a page may have only one.
+
+### Capture keyboard
+
+| Component | Keys |
+| --- | --- |
+| `ActionPad` | `R` Rush, `C` Complete, `I` Incomplete, outside text fields |
+| `YardsInput` | Digits, `-` to change the sign, `Backspace`, and `Enter` to submit |
+| `PlayerPicker` | Digits filter by jersey number; two digits on the roster select at once; `Backspace`; `Enter` selects the exact number, or uses it as unresolved |

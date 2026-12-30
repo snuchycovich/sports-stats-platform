@@ -209,3 +209,7 @@ export const pickerLabels = {
   searchPlayers: "Search players",
   onField: "On field",
 } as const;
+
+export const timelineLabels = {
+  list: "Play timeline",
+} as const;
