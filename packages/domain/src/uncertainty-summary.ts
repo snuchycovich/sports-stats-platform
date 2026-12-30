@@ -30,6 +30,15 @@ export type UncertaintySummary = {
   readonly reasons: { readonly [reason in UncertaintyReason]: number };
 };
 
+/**
+ * One uncertain play and every reason that keeps it uncertain.
+ * See docs/technical/domain-model.md, "Ordered log and revisions".
+ */
+export type PlayUncertainty = {
+  readonly playId: string;
+  readonly reasons: readonly UncertaintyReason[];
+};
+
 type SummaryInput = {
   readonly plays: readonly PlayRevision[];
   readonly issues: readonly EngineIssue[];
@@ -66,6 +75,20 @@ const uncertainPlaysOf = (input: SummaryInput): readonly UncertainPlay[] => [
   }),
 ];
 
+/** Uncertain play IDs in `orderKey` order; IDs known only from issues or delivery states last, sorted. */
+const orderedUncertainIds = (
+  input: SummaryInput,
+  uncertain: readonly UncertainPlay[],
+): readonly string[] => {
+  const uncertainIds = unique(uncertain.map(({ playId }) => playId));
+  const orderedPlayIds = [...input.plays].sort(byOrderKey).map(({ playId }) => playId);
+  const inLog = orderedPlayIds.filter((playId) => uncertainIds.includes(playId));
+  const outsideLog = uncertainIds
+    .filter((playId) => !orderedPlayIds.includes(playId))
+    .sort(compareStrings);
+  return [...inLog, ...outsideLog];
+};
+
 /**
  * Summarizes the uncertain plays of a game from its current plays, the engine issues, and the
  * delivery states. Each reason counts a play at most once. Play IDs follow `orderKey`; IDs known
@@ -74,15 +97,9 @@ const uncertainPlaysOf = (input: SummaryInput): readonly UncertainPlay[] => [
  */
 export const summarizeUncertainty = (input: SummaryInput): UncertaintySummary => {
   const uncertain = uncertainPlaysOf(input);
-  const uncertainIds = unique(uncertain.map(({ playId }) => playId));
-  const orderedPlayIds = [...input.plays].sort(byOrderKey).map(({ playId }) => playId);
-  const inLog = orderedPlayIds.filter((playId) => uncertainIds.includes(playId));
-  const outsideLog = uncertainIds
-    .filter((playId) => !orderedPlayIds.includes(playId))
-    .sort(compareStrings);
   const count = (reason: UncertaintyReason): number =>
     unique(uncertain.filter((play) => play.reason === reason).map(({ playId }) => playId)).length;
-  const playIds = [...inLog, ...outsideLog];
+  const playIds = orderedUncertainIds(input, uncertain);
   return {
     playCount: playIds.length,
     playIds,
@@ -95,4 +112,28 @@ export const summarizeUncertainty = (input: SummaryInput): UncertaintySummary =>
       pending_delivery: count("pending_delivery"),
     },
   };
+};
+
+const reasonOrder: readonly UncertaintyReason[] = [
+  "missing_details",
+  "unresolved_identity",
+  "inconsistent_consequence",
+  "unsupported_consequence",
+  "sync_conflict",
+  "pending_delivery",
+];
+
+/**
+ * Each uncertain play with its reasons, each reason once and in a fixed order. Plays follow the
+ * same order as `UncertaintySummary.playIds`; plays without a reason are left out.
+ * See docs/technical/domain-model.md, "Ordered log and revisions".
+ */
+export const listPlayUncertainty = (input: SummaryInput): readonly PlayUncertainty[] => {
+  const uncertain = uncertainPlaysOf(input);
+  return orderedUncertainIds(input, uncertain).map((playId) => ({
+    playId,
+    reasons: reasonOrder.filter((reason) =>
+      uncertain.some((play) => play.playId === playId && play.reason === reason),
+    ),
+  }));
 };

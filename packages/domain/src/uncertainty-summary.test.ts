@@ -1,8 +1,13 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { EngineIssue } from "./engine";
 import type { CaptureCompleteness, PlayRevision } from "./play-revision";
-import { summarizeUncertainty } from "./uncertainty-summary";
-import type { DeliveryStatus, UncertaintyReason, UncertaintySummary } from "./uncertainty-summary";
+import { listPlayUncertainty, summarizeUncertainty } from "./uncertainty-summary";
+import type {
+  DeliveryStatus,
+  PlayUncertainty,
+  UncertaintyReason,
+  UncertaintySummary,
+} from "./uncertainty-summary";
 
 const deepFreeze = <T>(value: T): T => {
   if (typeof value === "object" && value !== null) {
@@ -317,6 +322,121 @@ describe("summarizeUncertainty", () => {
       const summary = summarizeUncertainty(input);
 
       expect(JSON.parse(JSON.stringify(summary))).toStrictEqual(summary);
+    });
+  });
+});
+
+describe("listPlayUncertainty", () => {
+  const list = ({ plays = [], issues = [], deliveryStates = [] }: Partial<Input>) =>
+    listPlayUncertainty(deepFreeze({ plays, issues, deliveryStates }));
+
+  it("takes the summary input and returns each uncertain play with its reasons", () => {
+    expectTypeOf(listPlayUncertainty).parameters.toEqualTypeOf<[input: Input]>();
+    expectTypeOf(listPlayUncertainty).returns.toEqualTypeOf<readonly PlayUncertainty[]>();
+    expectTypeOf<PlayUncertainty>().toEqualTypeOf<{
+      readonly playId: string;
+      readonly reasons: readonly UncertaintyReason[];
+    }>();
+  });
+
+  it("returns no plays when nothing is uncertain", () => {
+    expect(list({})).toStrictEqual([]);
+    expect(
+      list({
+        plays: [play("p1", "0100"), play("p2", "0200", "minimal")],
+        deliveryStates: [delivery("p1", "synced")],
+      }),
+    ).toStrictEqual([]);
+  });
+
+  it("lists every reason of a play once, in a fixed order", () => {
+    expect(
+      list({
+        plays: [play("p1", "0100", "needs_details")],
+        issues: [
+          issue("unsupported_consequence", "p1"),
+          issue("missing_details", "p1"),
+          issue("unresolved_identity", "p1"),
+          issue("inconsistent_consequence", "p1"),
+          issue("unresolved_identity", "p1"),
+        ],
+        deliveryStates: [delivery("p1", "conflict")],
+      }),
+    ).toStrictEqual([
+      {
+        playId: "p1",
+        reasons: [
+          "missing_details",
+          "unresolved_identity",
+          "inconsistent_consequence",
+          "unsupported_consequence",
+          "sync_conflict",
+        ],
+      },
+    ]);
+  });
+
+  it.each<{ status: DeliveryStatus; reasons: readonly UncertaintyReason[] }>([
+    { status: "local", reasons: ["pending_delivery"] },
+    { status: "pending", reasons: ["pending_delivery"] },
+    { status: "conflict", reasons: ["sync_conflict"] },
+  ])("gives a $status delivery its reason", ({ status, reasons }) => {
+    expect(
+      list({ plays: [play("p1", "0100")], deliveryStates: [delivery("p1", status)] }),
+    ).toStrictEqual([{ playId: "p1", reasons }]);
+  });
+
+  it("orders plays like the summary: orderKey first, then unknown IDs sorted", () => {
+    const input = {
+      plays: [play("p3", "0300", "needs_details"), play("p1", "0100"), play("p2", "0200")],
+      issues: [issue("unresolved_identity", "p1")],
+      deliveryStates: [
+        delivery("removed-b", "pending"),
+        delivery("p2", "synced"),
+        delivery("removed-a", "conflict"),
+      ],
+    };
+
+    const plays = list(input);
+
+    expect(plays).toStrictEqual([
+      { playId: "p1", reasons: ["unresolved_identity"] },
+      { playId: "p3", reasons: ["missing_details"] },
+      { playId: "removed-a", reasons: ["sync_conflict"] },
+      { playId: "removed-b", reasons: ["pending_delivery"] },
+    ]);
+    expect(plays.map(({ playId }) => playId)).toStrictEqual(summarize(input).playIds);
+  });
+
+  describe("purity", () => {
+    const input: Input = {
+      plays: [play("p2", "0200", "needs_details"), play("p1", "0100")],
+      issues: [issue("unresolved_identity", "p1"), issue("missing_details", "p2")],
+      deliveryStates: [delivery("p1", "pending"), delivery("other", "conflict")],
+    };
+
+    it("leaves its deep-frozen input unchanged", () => {
+      const inputCopy = copyOf(input);
+
+      listPlayUncertainty(deepFreeze(input));
+
+      expect(input).toStrictEqual(inputCopy);
+    });
+
+    it("gives the same result whatever the order of the inputs", () => {
+      expect(
+        listPlayUncertainty({
+          plays: [...input.plays].reverse(),
+          issues: [...input.issues].reverse(),
+          deliveryStates: [...input.deliveryStates].reverse(),
+        }),
+      ).toStrictEqual(listPlayUncertainty(copyOf(input)));
+    });
+
+    it("returns plain data that survives a JSON round trip unchanged", () => {
+      const plays = listPlayUncertainty(input);
+
+      expect(JSON.parse(JSON.stringify(plays))).toStrictEqual(plays);
     });
   });
 });
