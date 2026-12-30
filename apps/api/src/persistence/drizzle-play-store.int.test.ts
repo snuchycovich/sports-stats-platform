@@ -206,6 +206,26 @@ describeWithDatabase("Drizzle play store, prepared games", (databaseUrl) => {
     ]);
   });
 
+  it("stores each playing position in its own column, apart from the roster order", async () => {
+    await store.prepareGame(preparedGame);
+
+    const rows = await database.query(
+      `SELECT team_id, player_id, position, playing_position
+         FROM "${database.schema()}"."roster_entries"
+        ORDER BY team_id, position`,
+    );
+
+    expect(rows).toStrictEqual([
+      { team_id: "ref-away", player_id: "away-1", position: 0, playing_position: null },
+      { team_id: "ref-away", player_id: "away-12", position: 1, playing_position: null },
+      { team_id: "ref-away", player_id: "away-55", position: 2, playing_position: null },
+      { team_id: "ref-home", player_id: "home-7", position: 0, playing_position: "QB" },
+      { team_id: "ref-home", player_id: "home-22", position: 1, playing_position: "RB" },
+      { team_id: "ref-home", player_id: "home-81", position: 2, playing_position: "WR" },
+      { team_id: "ref-home", player_id: "home-85", position: 3, playing_position: "WR" },
+    ]);
+  });
+
   it("reads back a midfield start and players without a display name", async () => {
     const midfieldGame: GamePackage = {
       setup: {
@@ -420,6 +440,26 @@ describeWithDatabase("Drizzle play store, prepared games", (databaseUrl) => {
     expect(loaded?.gameRevision).toBe(2);
     expect(loaded?.setup.rosters.home).toStrictEqual(home);
     expect(loaded?.setup.rosters.away).toStrictEqual(copyOf(referenceGameSetup.rosters.away));
+  });
+
+  it("changes or clears the playing positions when a game is prepared again", async () => {
+    await store.prepareGame(preparedGame);
+    const home = {
+      teamId: "ref-home",
+      entries: [
+        { playerId: "home-7", jerseyNumber: 7, displayName: "Home quarterback" },
+        { playerId: "home-22", jerseyNumber: 22, playingPosition: "QB" },
+      ],
+    } as const;
+
+    await store.prepareGame({
+      ...preparedGame,
+      setup: { ...referenceGameSetup, rosters: { ...referenceGameSetup.rosters, home } },
+    });
+
+    const loaded = await database.open().store.loadGamePackage(gameId);
+    expect(loaded?.setup.rosters.home).toStrictEqual(home);
+    expect(loaded?.setup.rosters.home.entries[0]).not.toHaveProperty("playingPosition");
   });
 
   it("finds no package for a game that was never prepared", async () => {
@@ -685,5 +725,64 @@ describeWithDatabase("Drizzle play store integrity rules migration", (databaseUr
     );
 
     await expect(database.open().store.migrate()).resolves.toBeUndefined();
+  });
+});
+
+const PLAYING_POSITIONS_MIGRATION = "0004_roster_playing_positions";
+
+describeWithDatabase("Drizzle play store roster playing positions migration", (databaseUrl) => {
+  const database = useSchemaPerTest(databaseUrl);
+  let previousFolder = "";
+
+  beforeAll(async () => {
+    const { entries } = await readJournal(migrationsFolder);
+    const previousCount = entries.findIndex(({ tag }) => tag === PLAYING_POSITIONS_MIGRATION);
+    if (previousCount === -1) {
+      throw new Error(`The migration ${PLAYING_POSITIONS_MIGRATION} does not exist`);
+    }
+    previousFolder = await createMigrationsFolder(previousCount);
+  });
+
+  afterAll(async () => {
+    await rm(previousFolder, { recursive: true, force: true });
+  });
+
+  /** A database just before the playing positions migration, holding a prepared game and its roster. */
+  beforeEach(async () => {
+    const pool = new Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${database.schema()}`,
+    });
+    try {
+      await migrate(drizzle({ client: pool }), {
+        migrationsFolder: previousFolder,
+        migrationsSchema: database.schema(),
+      });
+      await pool.query("INSERT INTO teams (team_id, name) VALUES ('team-a', 'A'), ('team-b', 'B')");
+      await pool.query(
+        `INSERT INTO games (game_id, revision, changes_from_revision, home_team_id, away_team_id, starting_possession,
+                            starting_ball_side, starting_ball_yard_line, ruleset_version,
+                            statistical_policy_version)
+         VALUES ('game-1', 1, 1, 'team-a', 'team-b', 'home', 'own', 25,
+                 'prototype-tackle/0.1.0', 'prototype-rush-pass/0.1.0')`,
+      );
+      await pool.query(
+        `INSERT INTO roster_entries (game_id, team_id, player_id, position, jersey_number)
+         VALUES ('game-1', 'team-a', 'player-1', 0, 1)`,
+      );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("reads an existing roster entry back without a playing position", async () => {
+    const { store } = database.open();
+    await store.migrate();
+
+    const loaded = await store.loadGamePackage("game-1");
+
+    expect(loaded?.setup.rosters.home.entries).toStrictEqual([
+      { playerId: "player-1", jerseyNumber: 1 },
+    ]);
   });
 });

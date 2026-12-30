@@ -58,6 +58,7 @@ export const rosterEntries = pgTable(
     position: integer("position").notNull(),
     jerseyNumber: integer("jersey_number").notNull(),
     displayName: text("display_name"),
+    playingPosition: text("playing_position"),
   },
   (table) => [
     primaryKey({ columns: [table.gameId, table.teamId, table.playerId] }),

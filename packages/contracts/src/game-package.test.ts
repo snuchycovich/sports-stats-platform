@@ -173,6 +173,50 @@ describe("parseGamePackage", () => {
     });
   });
 
+  describe("playing positions", () => {
+    it.each(["QB", "RB", "WR", "TE", "OL"])("accepts a player at %s", (playingPosition) => {
+      const input = withHomeEntries([{ playerId: "home-7", jerseyNumber: 7, playingPosition }]);
+      expect(parse(input)).toStrictEqual({ ok: true, value: input });
+    });
+
+    it("accepts a roster where only some players have a position, without adding the key", () => {
+      const input = withHomeEntries([
+        {
+          playerId: "home-7",
+          jerseyNumber: 7,
+          displayName: "Home quarterback",
+          playingPosition: "QB",
+        },
+        { playerId: "home-22", jerseyNumber: 22 },
+        { playerId: "home-81", jerseyNumber: 81, playingPosition: "WR" },
+      ]);
+      const result = parse(input);
+      expect(result).toStrictEqual({ ok: true, value: input });
+      expect(result.ok && "playingPosition" in result.value.setup.rosters.home.entries[1]!).toBe(
+        false,
+      );
+    });
+
+    it.each<{ name: string; playingPosition: unknown }>([
+      { name: "an unknown position", playingPosition: "CB" },
+      { name: "a full name instead of an abbreviation", playingPosition: "Quarterback" },
+      { name: "a lowercase abbreviation", playingPosition: "qb" },
+      { name: "an explicit undefined", playingPosition: undefined },
+    ])("rejects $name with invalid_value at its path", ({ playingPosition }) => {
+      const input = withHomeEntries([{ playerId: "home-7", jerseyNumber: 7, playingPosition }]);
+      expect(parse(input)).toStrictEqual({
+        ok: false,
+        issues: [
+          {
+            path: ["setup", "rosters", "home", "entries", 0, "playingPosition"],
+            code: "invalid_value",
+            message: expect.stringMatching(/.+/),
+          },
+        ],
+      });
+    });
+  });
+
   describe("starting context", () => {
     it.each<{ name: string; input: unknown; path: Path }>([
       {

@@ -32,3 +32,4 @@ pnpm-debug.log*
 
 # Temporary docs/issues
 docs/github-issues/
+Claude outputs/

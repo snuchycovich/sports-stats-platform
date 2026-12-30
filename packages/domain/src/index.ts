@@ -25,6 +25,8 @@ export {
 } from "./field-position";
 export type { BallAdvance } from "./field-position";
 export { PROTOTYPE_VERSIONS } from "./game-setup";
+export { playingPositionName, playingPositions } from "./playing-position";
+export type { PlayingPosition } from "./playing-position";
 export type {
   FieldPosition,
   GameSetup,

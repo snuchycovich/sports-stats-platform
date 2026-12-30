@@ -1,0 +1,1 @@
+ALTER TABLE "roster_entries" ADD COLUMN "playing_position" text;
