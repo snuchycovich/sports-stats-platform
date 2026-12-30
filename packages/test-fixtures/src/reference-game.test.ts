@@ -105,6 +105,21 @@ describe("reference game fixture", () => {
       expect(referenceGameSetup.rosters.away.entries.length).toBeGreaterThan(0);
     });
 
+    it("gives the home roster playing positions and leaves the away roster without them", () => {
+      const homePositions = referenceGameSetup.rosters.home.entries.map(
+        ({ jerseyNumber, playingPosition }) => [jerseyNumber, playingPosition],
+      );
+      expect(homePositions).toStrictEqual([
+        [7, "QB"],
+        [22, "RB"],
+        [81, "WR"],
+        [85, "WR"],
+      ]);
+      for (const entry of referenceGameSetup.rosters.away.entries) {
+        expect(entry).not.toHaveProperty("playingPosition");
+      }
+    });
+
     it("has unique player IDs and jersey numbers per roster", () => {
       for (const roster of [referenceGameSetup.rosters.home, referenceGameSetup.rosters.away]) {
         const playerIds = roster.entries.map((entry) => entry.playerId);

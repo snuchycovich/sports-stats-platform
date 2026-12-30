@@ -27,10 +27,30 @@ export const referenceGameSetup: GameSetup = {
     home: {
       teamId: "ref-home",
       entries: [
-        { playerId: "home-7", jerseyNumber: 7, displayName: "Home quarterback" },
-        { playerId: "home-22", jerseyNumber: 22, displayName: "Home running back" },
-        { playerId: "home-81", jerseyNumber: 81, displayName: "Home receiver 81" },
-        { playerId: "home-85", jerseyNumber: 85, displayName: "Home receiver 85" },
+        {
+          playerId: "home-7",
+          jerseyNumber: 7,
+          displayName: "Home quarterback",
+          playingPosition: "QB",
+        },
+        {
+          playerId: "home-22",
+          jerseyNumber: 22,
+          displayName: "Home running back",
+          playingPosition: "RB",
+        },
+        {
+          playerId: "home-81",
+          jerseyNumber: 81,
+          displayName: "Home receiver 81",
+          playingPosition: "WR",
+        },
+        {
+          playerId: "home-85",
+          jerseyNumber: 85,
+          displayName: "Home receiver 85",
+          playingPosition: "WR",
+        },
       ],
     },
     away: {

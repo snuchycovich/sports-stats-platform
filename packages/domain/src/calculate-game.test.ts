@@ -139,6 +139,52 @@ describe("calculateGame", () => {
     );
   });
 
+  it("gives the same result whatever the playing positions of the roster", () => {
+    const withRoster = (
+      home: GameSetup["rosters"]["home"]["entries"],
+      away: GameSetup["rosters"]["away"]["entries"],
+    ): GameSetup => {
+      const setup = startAt(own(25));
+      return {
+        ...setup,
+        rosters: {
+          home: { teamId: "team-home", entries: home },
+          away: { teamId: "team-away", entries: away },
+        },
+      };
+    };
+    const plays = log(rush(runningBack, 6), rush(unknown33, -3), rush(runningBack, 4));
+    const withoutPositions = calculate(
+      withRoster(
+        [{ playerId: "home-22", jerseyNumber: 22 }],
+        [{ playerId: "away-1", jerseyNumber: 1 }],
+      ),
+      plays,
+    );
+
+    expect(
+      calculate(
+        withRoster(
+          [{ playerId: "home-22", jerseyNumber: 22, playingPosition: "RB" }],
+          [{ playerId: "away-1", jerseyNumber: 1, playingPosition: "QB" }],
+        ),
+        plays,
+      ),
+    ).toStrictEqual(withoutPositions);
+    expect(
+      calculate(
+        withRoster(
+          [{ playerId: "home-22", jerseyNumber: 22, playingPosition: "OL" }],
+          [{ playerId: "away-1", jerseyNumber: 1 }],
+        ),
+        plays,
+      ),
+    ).toStrictEqual(withoutPositions);
+    expect(withoutPositions.playerStats).toContainEqual(
+      rushLine({ kind: "player", playerId: "home-22" }, 2, 10),
+    );
+  });
+
   it("credits the attempt, yards, and first down of a touchdown, without points", () => {
     expect(calculate(startAt(opponent(20)), log(rush(runningBack, 20)))).toStrictEqual({
       versions: engineVersions,

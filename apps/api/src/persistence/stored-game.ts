@@ -23,6 +23,7 @@ type StoredRosterRow = {
   readonly position: number;
   readonly jerseyNumber: number;
   readonly displayName: string | null;
+  readonly playingPosition: string | null;
 };
 
 /** The relational setup columns of a prepared game. */
@@ -92,6 +93,7 @@ export const rosterRowsOf = ({ setup }: GamePackage) =>
       position,
       jerseyNumber: entry.jerseyNumber,
       displayName: entry.displayName ?? null,
+      playingPosition: entry.playingPosition ?? null,
     })),
   );
 
@@ -118,10 +120,11 @@ export const parseStoredGame = (
     entries: [...roster]
       .filter((entry) => entry.teamId === teamId)
       .sort((a, b) => a.position - b.position)
-      .map(({ playerId, jerseyNumber, displayName }) => ({
+      .map(({ playerId, jerseyNumber, displayName, playingPosition }) => ({
         playerId,
         jerseyNumber,
         ...(displayName === null ? {} : { displayName }),
+        ...(playingPosition === null ? {} : { playingPosition }),
       })),
   });
   const parsed = parseGamePackage({
