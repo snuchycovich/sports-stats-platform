@@ -22,6 +22,10 @@ Ball position is recorded as people say it, from the point of view of the team i
 
 Yards belong to segments and are whole numbers: a run or a complete pass requires them, an incomplete pass has none. Net play yards are derived. Until the situation engine bounds yards by ball position, a play accepts from −(field length − 1) to field length − 1 yards.
 
+## Playing positions
+
+A game roster entry may carry a playing position: `QB`, `RB`, `WR`, `TE`, or `OL`. It is optional for every entry, because some leagues only confirm the roster and positions on game day. A position only helps capture suggest players; it never changes attribution or statistics. Defensive and special teams positions come with their outcomes.
+
 ## Ordered log and revisions
 
 Each play has a stable ID, `gameId`, `orderKey`, current `revision`, `payloadVersion`, period and optional clock, observed context, play family, outcome, segments, penalties, contribution data, optional note, source, and author metadata. A participant may be represented temporarily by an observed jersey number without inventing a player identity. `orderKey` is independent of display number, clock, and UUID. References use stable IDs.
@@ -68,7 +72,7 @@ The first slice uses the versions defined in the [prototype football profile](pr
 ## Core invariants
 
 - Home and away teams are distinct, and every identified contributor belongs to the game roster and acting team.
-- Positions, periods, downs, and available roles obey the selected ruleset; four downs is not a universal hard-coded rule.
+- Ball positions, periods, downs, and available roles obey the selected ruleset; four downs is not a universal hard-coded rule.
 - A `complete` and `confirmed` observation contains required contributions or explicitly permitted unknowns.
 - Validated results require authorized reopening before a correction can replace the approved projection.
 - Ordering, possession changes, and segment consequences are coherent or reported as unresolved issues.

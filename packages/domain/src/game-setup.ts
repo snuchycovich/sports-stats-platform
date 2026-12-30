@@ -1,3 +1,5 @@
+import type { PlayingPosition } from "./playing-position";
+
 export type TeamSide = "home" | "away";
 
 export type Team = {
@@ -9,6 +11,7 @@ export type RosterEntry = {
   readonly playerId: string;
   readonly jerseyNumber: number;
   readonly displayName?: string;
+  readonly playingPosition?: PlayingPosition;
 };
 
 export type Roster = {
