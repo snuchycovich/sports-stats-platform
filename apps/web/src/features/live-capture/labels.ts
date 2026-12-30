@@ -168,3 +168,7 @@ export const closingLabels = {
     pending_delivery: "Pending delivery",
   },
 } as const;
+
+export const uncertaintyLabels = {
+  list: "Uncertainty",
+} as const;
