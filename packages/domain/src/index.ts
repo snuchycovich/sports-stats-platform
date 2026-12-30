@@ -59,6 +59,8 @@ export type {
 } from "./play-draft";
 export type { CaptureCompleteness, PlayRevision, ReviewStatus } from "./play-revision";
 export type { PlayerAttribution } from "./player-attribution";
+export { suggestPlayers } from "./player-suggestions";
+export type { PlayerSuggestion, SuggestionSlot } from "./player-suggestions";
 export { netYards, nextSituation } from "./progression";
 export type { SituationProgress } from "./progression";
 export { PROTOTYPE_RULESET, findRuleset, maxYardLine } from "./ruleset";
@@ -69,5 +71,10 @@ export { aggregateStatistics } from "./statistics";
 export type { GameStatistics } from "./statistics";
 export type { SituationProgression } from "./situation-progression";
 export type { Down, LineToGain, ObservedContext, Situation } from "./situation";
-export { summarizeUncertainty } from "./uncertainty-summary";
-export type { DeliveryStatus, UncertaintyReason, UncertaintySummary } from "./uncertainty-summary";
+export { listPlayUncertainty, summarizeUncertainty } from "./uncertainty-summary";
+export type {
+  DeliveryStatus,
+  PlayUncertainty,
+  UncertaintyReason,
+  UncertaintySummary,
+} from "./uncertainty-summary";

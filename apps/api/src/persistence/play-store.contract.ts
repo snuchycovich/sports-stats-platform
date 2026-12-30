@@ -369,13 +369,23 @@ export const describePlayStoreContract = (name: string, createStore: PlayStoreFa
       });
 
       it("never mixes a game revision with the plays of another one while plays are appended", async () => {
-        await store.prepareGame(preparedAtRevisionZero);
+        // A valid package has a revision of at least 1, so the game gets its first play before
+        // its package; a game read at revision 0 would not be a valid package.
+        const [first, ...rest] = referenceGameBeforeCorrection as [PlayRevision, ...PlayRevision[]];
+        await store.appendPlay(appendCommand(first, 0));
+        await store.prepareGame({ setup: referenceGameSetup, gameRevision: 1 });
         const reader = open();
+        const appendRest = async () => {
+          for (const [index, play] of rest.entries()) {
+            await store.appendPlay(appendCommand(play, index + 1));
+          }
+        };
 
         const [, ...snapshots] = await Promise.all([
-          appendAll(store, referenceGameBeforeCorrection),
+          appendRest(),
           ...Array.from({ length: 30 }, () => reader.snapshot(gameId)),
         ]);
+        expect(await store.currentLog(gameId)).toHaveLength(referenceGameBeforeCorrection.length);
 
         for (const snapshot of snapshots) {
           expect(snapshot?.plays).toHaveLength(snapshot?.gamePackage.gameRevision ?? -1);

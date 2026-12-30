@@ -6,6 +6,23 @@ import axe from "axe-core";
 const GALLERY = "/design-system.html";
 const MINIMUM_TARGET_PX = 48;
 const COMPONENTS = ["Button", "IconButton", "Input", "StatusBadge", "List", "Tabs", "Dialog"];
+// Capture components, built on the shared ones in #94.
+const CAPTURE_COMPONENTS = [
+  "SituationBar",
+  "ActionPad",
+  "PlayerPicker",
+  "YardsInput",
+  "PlayTimeline",
+  "UncertaintyBadges",
+];
+const UNCERTAINTY_REASONS = [
+  "Missing details",
+  "Unresolved player",
+  "Does not match the observed situation",
+  "Unsupported consequence",
+  "Sync conflict",
+  "Pending delivery",
+];
 const STATES = [
   "Minimal details",
   "Needs details",
@@ -67,12 +84,28 @@ const smallTargets = (scope: Locator) =>
     MINIMUM_TARGET_PX,
   );
 
+/** The visible buttons whose text does not fit inside them. */
+const clippedButtons = (scope: Locator) =>
+  scope
+    .locator("button")
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => button.clientWidth > 0 && button.scrollWidth > button.clientWidth)
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+    );
+
 test.describe("the design system gallery", () => {
   test("shows every shared component and every state of the domain model", async ({ page }) => {
     await openGallery(page);
 
-    for (const name of COMPONENTS) {
+    for (const name of [...COMPONENTS, ...CAPTURE_COMPONENTS]) {
       await expect(section(page, name), name).toBeVisible();
+    }
+    for (const reason of UNCERTAINTY_REASONS) {
+      await expect(
+        section(page, "UncertaintyBadges").getByText(reason, { exact: true }),
+        reason,
+      ).toBeVisible();
     }
     for (const state of STATES) {
       await expect(
@@ -85,6 +118,7 @@ test.describe("the design system gallery", () => {
   for (const { device, viewport } of [
     { device: "phone", viewport: { width: 375, height: 812 } },
     { device: "tablet", viewport: { width: 1024, height: 768 } },
+    { device: "desktop", viewport: { width: 1440, height: 900 } },
   ]) {
     for (const contrast of ["standard", "high"] as const) {
       test(`has no accessibility violation on a ${device} in ${contrast} contrast`, async ({
@@ -111,6 +145,7 @@ test.describe("the design system gallery", () => {
       await openGallery(page);
 
       expect(await smallTargets(page.locator("body"))).toStrictEqual([]);
+      expect(await clippedButtons(page.locator("body"))).toStrictEqual([]);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
@@ -159,5 +194,41 @@ test.describe("the design system gallery", () => {
     await expect(tabs.nth(1)).toBeFocused();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(tabs.first()).toHaveAttribute("aria-selected", "false");
+  });
+
+  test("selects a play from the action pad with its shortcut", async ({ page }) => {
+    await openGallery(page);
+    const rush = section(page, "ActionPad").getByRole("button", { name: "Rush" });
+    await expect(rush).toHaveAttribute("aria-pressed", "false");
+
+    await page.locator("body").press("r");
+
+    await expect(rush).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("enters yards with the keyboard", async ({ page }) => {
+    await openGallery(page);
+    const yards = section(page, "YardsInput").getByRole("textbox", { name: "Yards" });
+    await yards.focus();
+
+    await page.keyboard.press("-");
+    await page.keyboard.press("1");
+    await page.keyboard.press("2");
+
+    await expect(yards).toHaveValue("-12");
+  });
+
+  test("selects a player by jersey number with the keyboard", async ({ page }) => {
+    await openGallery(page);
+    const picker = section(page, "PlayerPicker");
+    await picker.getByRole("textbox", { name: "Jersey number" }).focus();
+
+    await page.keyboard.press("8");
+    await page.keyboard.press("1");
+
+    await expect(picker.getByRole("button", { name: "#81 Soto WR" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

@@ -168,3 +168,48 @@ export const closingLabels = {
     pending_delivery: "Pending delivery",
   },
 } as const;
+
+export const uncertaintyLabels = {
+  list: "Uncertainty",
+} as const;
+
+export const keypadLabels = {
+  deleteDigit: "Delete digit",
+  changeSign: "Change sign",
+  yards: "Yards",
+  quickYards: (yards: number) => `${yards} yards`,
+} as const;
+
+export const situationBarLabels = {
+  ball: (teamName: string) => `${teamName} ball`,
+  period: (period: number) => `Q${period}`,
+  teamScore: (teamName: string, points: number) => `${teamName} ${points}`,
+  editSituation: "Edit situation",
+  editPeriod: "Edit period",
+} as const;
+
+export const actionPadLabels = {
+  plays: "Plays",
+  rush: "Rush",
+  complete: "Complete",
+  incomplete: "Incomplete",
+  more: "More",
+  back: "Back",
+} as const;
+
+export const pickerLabels = {
+  jerseyNumber: "Jersey number",
+  players: "Players",
+  player: (jersey: number, name?: string, position?: string) =>
+    [`#${jersey}`, name, position].filter((part) => part !== undefined).join(" "),
+  unresolved: (jersey: number) => `#${jersey} unresolved`,
+  useUnresolved: (jersey: number) => `Use #${jersey}, unresolved`,
+  allPlayers: "All players",
+  roster: "Roster",
+  searchPlayers: "Search players",
+  onField: "On field",
+} as const;
+
+export const timelineLabels = {
+  list: "Play timeline",
+} as const;
