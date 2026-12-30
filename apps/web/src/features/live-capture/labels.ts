@@ -179,3 +179,11 @@ export const keypadLabels = {
   yards: "Yards",
   quickYards: (yards: number) => `${yards} yards`,
 } as const;
+
+export const situationBarLabels = {
+  ball: (teamName: string) => `${teamName} ball`,
+  period: (period: number) => `Q${period}`,
+  teamScore: (teamName: string, points: number) => `${teamName} ${points}`,
+  editSituation: "Edit situation",
+  editPeriod: "Edit period",
+} as const;
