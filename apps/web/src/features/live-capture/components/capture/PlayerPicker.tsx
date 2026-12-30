@@ -1,5 +1,5 @@
 import type { PlayerAttribution, PlayerSuggestion, RosterEntry } from "@stats/domain";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button } from "../../../../shared/components/Button";
 import { Dialog } from "../../../../shared/components/Dialog";
@@ -50,13 +50,36 @@ const isCurrent = (candidate: Candidate, value: PlayerAttribution | undefined): 
     : attribution.kind === "unknown" && attribution.observedJersey === value.observedJersey;
 };
 
-/** A search matches the start of the jersey number, or any part of the name, ignoring case. */
+/** Text without case or accents, so "munoz" finds "Muñoz". */
+const fold = (text: string): string =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+/** A search matches the start of the jersey number, or any part of the name, ignoring case and accents. */
 const matchesSearch = (entry: RosterEntry, search: string): boolean => {
-  const query = search.trim().toLowerCase();
+  const query = fold(search.trim());
   return (
     String(entry.jerseyNumber).startsWith(query) ||
-    (entry.displayName?.toLowerCase().includes(query) ?? false)
+    (entry.displayName === undefined ? false : fold(entry.displayName).includes(query))
   );
+};
+
+/** The current player as a candidate, when it can be shown. */
+const fromValue = (
+  value: PlayerAttribution | undefined,
+  roster: readonly RosterEntry[],
+): Candidate | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value.kind === "identified") {
+    return fromSuggestion(value, roster);
+  }
+  return value.observedJersey === undefined
+    ? undefined
+    : fromSuggestion({ kind: "unresolved", observedJersey: value.observedJersey }, roster);
 };
 
 /**
@@ -85,11 +108,20 @@ export const PlayerPicker = ({
   const [jersey, setJersey] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState("");
+  const labelId = useId();
+  const onFieldId = useId();
+  const jerseyRef = useRef<HTMLInputElement>(null);
   const byJersey = [...roster].sort((a, b) => a.jerseyNumber - b.jerseyNumber);
 
-  const suggested = suggestions
+  const fromSuggestions = suggestions
     .map((suggestion) => fromSuggestion(suggestion, roster))
     .filter((candidate) => candidate !== undefined);
+  // The current player stays in sight even when it is not suggested.
+  const current = fromValue(value, roster);
+  const suggested =
+    current === undefined || fromSuggestions.some(({ key }) => key === current.key)
+      ? fromSuggestions
+      : [current, ...fromSuggestions];
   const exactEntry = roster.find(({ jerseyNumber }) => String(jerseyNumber) === jersey);
 
   const choose = (attribution: PlayerAttribution) => {
@@ -97,7 +129,18 @@ export const PlayerPicker = ({
     onChange(attribution);
   };
 
-  const update = (next: string) => {
+  /** Chooses from the buttons that a typed number shows; they go away, so the focus returns. */
+  const chooseTyped = (attribution: PlayerAttribution) => {
+    const typed = jersey !== "";
+    choose(attribution);
+    if (typed) {
+      jerseyRef.current?.focus();
+    }
+  };
+
+  const update = (typed: string) => {
+    // A leading zero adds nothing: "07" is jersey 7, while "0" alone is jersey 0.
+    const next = typed.replace(/^0(?=\d)/, "");
     if (next.length > MAX_DIGITS) {
       return;
     }
@@ -144,13 +187,20 @@ export const PlayerPicker = ({
         ].filter((candidate) => String(candidate.jersey).startsWith(jersey));
 
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-3">
-      <ul aria-label={pickerLabels.players} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-3">
+      <p id={labelId} className="font-semibold">
+        {label}
+      </p>
+      <ul
+        role="list"
+        aria-label={pickerLabels.players}
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+      >
         {candidates.map((candidate) => (
           <li key={candidate.key}>
             <Button
               pressed={isCurrent(candidate, value)}
-              onClick={() => choose(candidate.attribution)}
+              onClick={() => chooseTyped(candidate.attribution)}
             >
               {candidate.label}
             </Button>
@@ -160,11 +210,12 @@ export const PlayerPicker = ({
       {jersey !== "" &&
         exactEntry === undefined &&
         !candidates.some(({ key }) => key === `jersey:${jersey}`) && (
-          <Button onClick={() => choose({ kind: "unknown", observedJersey: Number(jersey) })}>
+          <Button onClick={() => chooseTyped({ kind: "unknown", observedJersey: Number(jersey) })}>
             {pickerLabels.useUnresolved(Number(jersey))}
           </Button>
         )}
       <Input
+        ref={jerseyRef}
         label={pickerLabels.jerseyNumber}
         value={jersey}
         readOnly
@@ -173,21 +224,30 @@ export const PlayerPicker = ({
       />
       <Keypad value={jersey} onChange={update} />
       {onField !== undefined && (
-        <ul aria-label={pickerLabels.onField} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {byJersey
-            .filter(({ playerId }) => onField.includes(playerId))
-            .map(fromEntry)
-            .map((candidate) => (
-              <li key={candidate.key}>
-                <Button
-                  pressed={isCurrent(candidate, value)}
-                  onClick={() => choose(candidate.attribution)}
-                >
-                  {candidate.label}
-                </Button>
-              </li>
-            ))}
-        </ul>
+        <>
+          <p id={onFieldId} className="font-semibold">
+            {pickerLabels.onField}
+          </p>
+          <ul
+            role="list"
+            aria-labelledby={onFieldId}
+            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+          >
+            {byJersey
+              .filter(({ playerId }) => onField.includes(playerId))
+              .map(fromEntry)
+              .map((candidate) => (
+                <li key={candidate.key}>
+                  <Button
+                    pressed={isCurrent(candidate, value)}
+                    onClick={() => choose(candidate.attribution)}
+                  >
+                    {candidate.label}
+                  </Button>
+                </li>
+              ))}
+          </ul>
+        </>
       )}
       <Button onClick={() => setShowAll(true)}>{pickerLabels.allPlayers}</Button>
       <Dialog
@@ -204,7 +264,7 @@ export const PlayerPicker = ({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <ul aria-label={pickerLabels.roster} className="grid gap-2 sm:grid-cols-2">
+          <ul role="list" aria-label={pickerLabels.roster} className="grid gap-2 sm:grid-cols-2">
             {byJersey
               .filter((entry) => matchesSearch(entry, search))
               .map(fromEntry)

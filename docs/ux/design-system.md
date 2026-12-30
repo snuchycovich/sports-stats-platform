@@ -119,8 +119,8 @@ Built on the shared components in #94 (`ISSUE-071`) for the zones of [Flow 2](ca
 | Component | Use | States and options |
 | --- | --- | --- |
 | `SituationBar` | Header: teams, possession, down and distance, ball position | Unknown situation; optional period, clock, and score; optional edit actions for the situation and the period |
-| `ActionPad` | Plays zone: Rush, Complete, Incomplete, and More with Kneel-down and Spike | Selected play (`pressed`); More shown |
-| `PlayerPicker` | Players zone: one player slot | Suggestions from `suggestPlayers`; a jersey number that filters them; an unresolved number; All players; optional on-field players |
+| `ActionPad` | Plays zone: Rush, Complete, Incomplete, and More with Kneel-down and Spike; two columns on a phone, four from a tablet | Selected play (`pressed`); More shown |
+| `PlayerPicker` | Players zone: one player slot, under its visible name | Suggestions from `suggestPlayers`, after the current player when it is not suggested; a jersey number that filters them; an unresolved number; All players, searched by number or by name without case or accents; optional on-field players |
 | `Keypad` | Digits, delete, and an optional sign, for yards and jersey numbers | With or without sign; `disabled` |
 | `YardsInput` | Yards zone: quick values and the keypad | Loss; `disabled` |
 | `PlayTimeline` | The plays in order with their states | Completeness, review, sync, uncertainty, conflict explanation; optional review action |
@@ -137,6 +137,6 @@ Notes:
 
 | Component | Keys |
 | --- | --- |
-| `ActionPad` | `R` Rush, `C` Complete, `I` Incomplete, outside text fields |
+| `ActionPad` | `R` Rush, `C` Complete, `I` Incomplete, outside text fields and dialogs; with More shown, a shortcut returns to the frequent plays and focuses More |
 | `YardsInput` | Digits, `-` to change the sign, `Backspace`, and `Enter` to submit |
-| `PlayerPicker` | Digits filter by jersey number; two digits on the roster select at once; `Backspace`; `Enter` selects the exact number, or uses it as unresolved |
+| `PlayerPicker` | Digits filter by jersey number, and a leading zero is dropped (`07` is 7, `0` alone is 0); two digits on the roster select at once; `Backspace`; `Enter` selects the exact number, or uses it as unresolved; after a choice from a typed number, the focus returns to the jersey number |

@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { Dialog } from "../../../../shared/components/Dialog";
 import { ActionPad } from "./ActionPad";
 import type { PlayChoice } from "./ActionPad";
 
@@ -135,6 +137,43 @@ describe("ActionPad", () => {
       press("r");
 
       expect(onSelect).toHaveBeenCalledExactlyOnceWith("rush");
+    });
+
+    it("shows the frequent plays again, with the chosen one pressed and More focused", () => {
+      const SelectingPad = () => {
+        const [selected, setSelected] = useState<PlayChoice>();
+        return (
+          <ActionPad onSelect={setSelected} {...(selected === undefined ? {} : { selected })} />
+        );
+      };
+      render(<SelectingPad />);
+      fireEvent.click(button("More"));
+
+      press("r", document.activeElement ?? document.body);
+
+      expect(buttonNames()).toStrictEqual(MAIN);
+      expect(button("Rush").getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(button("More"));
+    });
+
+    it("ignores the keys while a dialog is open over the pad", async () => {
+      const onSelect = vi.fn<(choice: PlayChoice) => void>();
+      render(
+        <>
+          <ActionPad onSelect={onSelect} />
+          <Dialog title="All players" open onClose={vi.fn<() => void>()}>
+            <button type="button">Inside</button>
+          </Dialog>
+        </>,
+      );
+      const inside = await screen.findByRole("button", { name: "Inside" });
+      inside.focus();
+      await waitFor(() => expect(document.activeElement).toBe(inside));
+
+      press("r", inside);
+      press("c", inside);
+
+      expect(onSelect).not.toHaveBeenCalled();
     });
 
     it("announces the shortcuts on their buttons", () => {

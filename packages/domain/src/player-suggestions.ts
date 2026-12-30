@@ -49,8 +49,14 @@ const slotAttributions = (
       case "rush":
         return slot.role === "ballCarrier" ? [segment.ballCarrier] : [];
       case "reception":
+        if (slot.role === "ballCarrier") {
+          return [];
+        }
         return [slot.role === "passer" ? segment.passer : segment.receiver];
       case "incompletion":
+        if (slot.role === "ballCarrier") {
+          return [];
+        }
         if (slot.role === "passer") {
           return [segment.passer];
         }

@@ -48,17 +48,29 @@ export const ActionPad = ({
     setShowMore(next);
   };
 
+  // A shortcut selects a frequent play, so the pad shows them again for the choice to be seen.
+  const selectFrequent = useCallback(
+    (choice: PlayChoice) => {
+      if (showMore) {
+        moveFocus.current = true;
+        setShowMore(false);
+      }
+      onSelect(choice);
+    },
+    [onSelect, showMore],
+  );
+
   useKeyboardShortcut(
     "r",
-    useCallback(() => onSelect("rush"), [onSelect]),
+    useCallback(() => selectFrequent("rush"), [selectFrequent]),
   );
   useKeyboardShortcut(
     "c",
-    useCallback(() => onSelect("complete"), [onSelect]),
+    useCallback(() => selectFrequent("complete"), [selectFrequent]),
   );
   useKeyboardShortcut(
     "i",
-    useCallback(() => onSelect("incomplete"), [onSelect]),
+    useCallback(() => selectFrequent("incomplete"), [selectFrequent]),
   );
 
   const optionButton = ({ choice, label, key }: Option, index: number) => (
@@ -75,7 +87,11 @@ export const ActionPad = ({
   );
 
   return (
-    <div role="group" aria-label={actionPadLabels.plays} className="grid grid-cols-4 gap-2">
+    <div
+      role="group"
+      aria-label={actionPadLabels.plays}
+      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+    >
       {showMore ? (
         <>
           {markers.map(optionButton)}

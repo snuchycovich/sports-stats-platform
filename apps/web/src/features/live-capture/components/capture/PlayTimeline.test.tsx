@@ -66,7 +66,44 @@ describe("PlayTimeline", () => {
     });
   });
 
+  it("orders plays with the same order key by play ID, as the domain does", () => {
+    const [first, second, ...rest] = plays as [PlayRevision, PlayRevision, ...PlayRevision[]];
+    const sameKey: PlayRevision = { ...second, orderKey: first.orderKey };
+    const changed = [sameKey, first, ...rest];
+    renderTimeline({ plays: changed, output: outputOf(changed) });
+
+    expect(row(1).textContent).toContain(description(first));
+    expect(row(2).textContent).toContain(description(sameKey));
+  });
+
   describe("completeness and review", () => {
+    it.each([
+      {
+        captureCompleteness: "complete",
+        reviewStatus: "needs_review",
+        shown: ["Details complete", "Needs review"],
+      },
+      {
+        captureCompleteness: "minimal",
+        reviewStatus: "confirmed",
+        shown: ["Minimal details", "Confirmed"],
+      },
+      {
+        captureCompleteness: "needs_details",
+        reviewStatus: "draft",
+        shown: ["Needs details", "Draft"],
+      },
+    ] as const)(
+      "shows completeness and review apart ($captureCompleteness, $reviewStatus)",
+      ({ captureCompleteness, reviewStatus, shown }) => {
+        const [first, ...rest] = plays as [PlayRevision, ...PlayRevision[]];
+        const changed = [{ ...first, captureCompleteness, reviewStatus }, ...rest];
+        renderTimeline({ plays: changed, output: outputOf(changed) });
+
+        expect(shown.filter((text) => !has(row(1), text))).toStrictEqual([]);
+      },
+    );
+
     it("shows complete and confirmed plays", () => {
       renderTimeline();
 
@@ -150,6 +187,21 @@ describe("PlayTimeline", () => {
       expect(reasons(4)).toStrictEqual(["Missing details", "Unresolved player"]);
       expect(reasons(5)).toStrictEqual(["Sync conflict"]);
       expect(reasons(6)).toStrictEqual([]);
+    });
+
+    it("shows the consequence issues that the engine reports for a play", () => {
+      const withIssues: EngineOutput = {
+        ...output,
+        issues: [
+          ...output.issues,
+          { code: "inconsistent_consequence", playId: "ref-play-1" },
+          { code: "unsupported_consequence", playId: "ref-play-6" },
+        ],
+      };
+      renderTimeline({ output: withIssues });
+
+      expect(reasons(1)).toStrictEqual(["Does not match the observed situation"]);
+      expect(reasons(6)).toStrictEqual(["Unsupported consequence"]);
     });
 
     it("has no delivery reasons without sync status", () => {

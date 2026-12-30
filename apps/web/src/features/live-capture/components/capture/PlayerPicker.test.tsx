@@ -66,6 +66,30 @@ describe("PlayerPicker", () => {
     }>();
   });
 
+  it("shows its slot name, which also names the group", () => {
+    renderPicker();
+
+    const name = within(picker()).getByText("Receiver", { exact: true });
+    expect(picker().getAttribute("aria-labelledby")).toBe(name.id);
+  });
+
+  it("marks every list as a list, which Safari drops from lists without markers", async () => {
+    renderPicker(undefined, ["qb7"]);
+    // The open dialog hides the rest of the page, so the picker lists are read first.
+    const pickerLists = Array.from(picker().querySelectorAll("ul"));
+    fireEvent.click(button("All players"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeNull());
+
+    const lists = [
+      ...pickerLists,
+      ...Array.from(screen.getByRole("dialog").querySelectorAll("ul")),
+    ];
+    expect(lists).toHaveLength(3);
+    for (const list of lists) {
+      expect(list.getAttribute("role")).toBe("list");
+    }
+  });
+
   describe("suggestions", () => {
     it("shows the suggested players in the given order, with number, name, and position", () => {
       renderPicker();
@@ -105,6 +129,22 @@ describe("PlayerPicker", () => {
         .map((element) => [element.textContent, element.getAttribute("aria-pressed")]);
       expect(states.filter(([, state]) => state === "true")).toStrictEqual([[pressed, "true"]]);
       expect(states.every(([, state]) => state === "true" || state === "false")).toBe(true);
+    });
+
+    it.each<{ value: PlayerAttribution; shown: string }>([
+      { value: { kind: "identified", playerId: "x40" }, shown: "#40" },
+      { value: { kind: "unknown", observedJersey: 55 }, shown: "#55 unresolved" },
+    ])("shows the current player first when it is not suggested ($shown)", ({ value, shown }) => {
+      renderPicker(value);
+
+      expect(players()).toStrictEqual([
+        shown,
+        "#81 Soto WR",
+        "#33 unresolved",
+        "#88 Pena TE",
+        "#22 Mora RB",
+      ]);
+      expect(button(shown).getAttribute("aria-pressed")).toBe("true");
     });
 
     it("uses only native buttons, so the keyboard reaches every player", () => {
@@ -163,6 +203,30 @@ describe("PlayerPicker", () => {
       expect(jerseyField().value).toBe("");
     });
 
+    it("selects at once two digits tapped on the keypad", () => {
+      const onChange = renderPicker();
+
+      fireEvent.click(button("8"));
+      fireEvent.click(button("4"));
+
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ kind: "identified", playerId: "wr84" });
+      expect(jerseyField().value).toBe("");
+    });
+
+    it("reads a leading zero as the number without it", () => {
+      const onChange = renderPicker();
+
+      type("0");
+      expect(jerseyField().value).toBe("0");
+      type("7");
+      expect(jerseyField().value).toBe("7");
+      expect(players()).toStrictEqual(["#7 Rivas QB"]);
+      expect(within(picker()).queryByRole("button", { name: /^Use #/ })).toBeNull();
+
+      type("Enter");
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ kind: "identified", playerId: "qb7" });
+    });
+
     it("waits for Enter or a tap after one digit, even when it matches the roster", () => {
       const onChange = renderPicker();
 
@@ -194,6 +258,22 @@ describe("PlayerPicker", () => {
       expect(onChange).toHaveBeenCalledExactlyOnceWith({ kind: "unknown", observedJersey: 55 });
       expect(jerseyField().value).toBe("");
     });
+
+    it.each([
+      { keys: ["5", "5"], name: "Use #55, unresolved" },
+      { keys: ["7"], name: "#7 Rivas QB" },
+    ])(
+      "returns the focus to the jersey number when $name disappears after the choice",
+      ({ keys, name }) => {
+        renderPicker();
+        type(...keys);
+        button(name).focus();
+
+        fireEvent.click(button(name));
+
+        expect(document.activeElement).toBe(jerseyField());
+      },
+    );
 
     it("uses an unresolved number with Enter", () => {
       const onChange = renderPicker();
@@ -283,6 +363,27 @@ describe("PlayerPicker", () => {
       expect(rosterButtons()).toStrictEqual(shown);
     });
 
+    it.each(["munoz", "MUÑOZ", "Muñoz"])(
+      "ignores accents and case when searching names (%s)",
+      async (search) => {
+        render(
+          <PlayerPicker
+            label="Receiver"
+            roster={[...roster, { playerId: "rb3", jerseyNumber: 3, displayName: "Muñoz" }]}
+            suggestions={[]}
+            onChange={vi.fn<(attribution: PlayerAttribution) => void>()}
+          />,
+        );
+        await openAll();
+
+        fireEvent.change(within(allPlayers()).getByRole("textbox", { name: "Search players" }), {
+          target: { value: search },
+        });
+
+        expect(rosterButtons()).toStrictEqual(["#3 Muñoz"]);
+      },
+    );
+
     it("selects a player and closes", async () => {
       const onChange = renderPicker();
       await openAll();
@@ -338,6 +439,13 @@ describe("PlayerPicker", () => {
 
       fireEvent.click(buttons[2] as HTMLElement);
       expect(onChange).toHaveBeenCalledExactlyOnceWith({ kind: "identified", playerId: "wr84" });
+    });
+
+    it("are named by a visible title", () => {
+      renderPicker(undefined, ["qb7"]);
+
+      const title = within(picker()).getByText("On field", { exact: true });
+      expect(onFieldList()?.getAttribute("aria-labelledby")).toBe(title.id);
     });
 
     it("ignore player IDs that are not on the roster", () => {

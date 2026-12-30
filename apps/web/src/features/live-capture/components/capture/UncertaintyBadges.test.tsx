@@ -71,6 +71,12 @@ describe("UncertaintyBadges", () => {
     ).toStrictEqual(["Unresolved player", "Sync conflict"]);
   });
 
+  it("marks the badges as a list, which Safari drops from lists without markers", () => {
+    render(<UncertaintyBadges reasons={["missing_details"]} />);
+
+    expect(badgeList().getAttribute("role")).toBe("list");
+  });
+
   it("renders nothing when the play has no reason", () => {
     const { container } = render(<UncertaintyBadges reasons={[]} />);
 

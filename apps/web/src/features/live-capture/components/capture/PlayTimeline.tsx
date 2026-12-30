@@ -9,8 +9,11 @@ import type { SyncStatus } from "../../sync/sync-status";
 import { describePlay } from "../RecentPlays";
 import { UncertaintyBadges } from "./UncertaintyBadges";
 
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : Number(a > b));
+
+/** The domain order: order key, then play ID when two plays share a key. */
 const byOrderKey = (a: PlayRevision, b: PlayRevision): number =>
-  a.orderKey < b.orderKey ? -1 : Number(a.orderKey > b.orderKey);
+  compareStrings(a.orderKey, b.orderKey) || compareStrings(a.playId, b.playId);
 
 /**
  * The plays of the game in order, each with its completeness, review, and sync states and the

@@ -41,7 +41,7 @@ export const UncertaintyBadges = ({
     return null;
   }
   return (
-    <ul aria-label={uncertaintyLabels.list} className="flex flex-wrap gap-1.5">
+    <ul role="list" aria-label={uncertaintyLabels.list} className="flex flex-wrap gap-1.5">
       {reasons.map((reason) => {
         const { icon: Icon, tone } = treatments[reason];
         return (

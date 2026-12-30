@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { YardsInput } from "./YardsInput";
 
@@ -41,6 +42,25 @@ describe("YardsInput", () => {
       expect(onChange).toHaveBeenLastCalledWith("-1");
       tap("Delete digit");
       expect(onChange).toHaveBeenLastCalledWith("");
+    });
+
+    it("builds a value from taps in a row", () => {
+      const onSubmit = vi.fn<() => void>();
+      const EnteredYards = () => {
+        const [value, setValue] = useState("");
+        return <YardsInput value={value} onChange={setValue} onSubmit={onSubmit} />;
+      };
+      render(<EnteredYards />);
+
+      tap("1");
+      tap("2");
+      expect(field().value).toBe("12");
+      tap("Change sign");
+      expect(field().value).toBe("-12");
+      tap("Delete digit");
+      expect(field().value).toBe("-1");
+      tap("Delete digit");
+      expect(field().value).toBe("");
     });
 
     it.each([

@@ -132,6 +132,77 @@ describe("suggestPlayers", () => {
       ).toStrictEqual(ids("rb22", "x40"));
     });
 
+    it("orders by the latest use, not the first", () => {
+      expect(
+        suggest({
+          roster: withoutPositions,
+          family: "rush",
+          role: "ballCarrier",
+          plays: [
+            home(rush(player("rb22"))),
+            home(rush(player("x40"))),
+            home(rush(player("rb5"))),
+            home(rush(player("x40"))),
+          ],
+        }),
+      ).toStrictEqual(ids("x40", "rb5", "rb22"));
+    });
+
+    it("counts only the segments that fill the slot in a play with several segments", () => {
+      const rushThenReception: PlayObservation = {
+        family: "rush",
+        outcome: "rush",
+        period: 1,
+        segments: [
+          { kind: "rush", ballCarrier: player("rb22"), yards: 2 },
+          { kind: "reception", passer: player("rb22"), receiver: player("wr81"), yards: 5 },
+        ],
+      };
+      const rushThenIncompletion: PlayObservation = {
+        family: "rush",
+        outcome: "rush",
+        period: 1,
+        segments: [
+          { kind: "rush", ballCarrier: player("rb5"), yards: 1 },
+          { kind: "incompletion", passer: player("rb5"), target: player("te88") },
+        ],
+      };
+      const receptionThenRush: PlayObservation = {
+        family: "pass",
+        outcome: "complete",
+        period: 1,
+        segments: [
+          { kind: "reception", passer: player("qb7"), receiver: player("wr81"), yards: 8 },
+          { kind: "rush", ballCarrier: player("rb22"), yards: 4 },
+        ],
+      };
+
+      expect(
+        suggest({
+          roster: withoutPositions,
+          family: "rush",
+          role: "ballCarrier",
+          plays: [home(rushThenReception), home(rushThenIncompletion)],
+        }),
+      ).toStrictEqual(ids("rb5", "rb22"));
+      expect(
+        suggest({
+          roster: withoutPositions,
+          family: "pass",
+          role: "receiver",
+          plays: [home(receptionThenRush)],
+        }),
+      ).toStrictEqual(ids("wr81"));
+      expect(
+        suggest({
+          roster: withoutPositions,
+          family: "pass",
+          role: "passer",
+          plays: [home(receptionThenRush)],
+        }),
+      ).toStrictEqual(ids("qb7"));
+    });
+
     it("ignores the plays of the other team", () => {
       expect(
         suggest({

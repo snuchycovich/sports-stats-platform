@@ -84,6 +84,16 @@ const smallTargets = (scope: Locator) =>
     MINIMUM_TARGET_PX,
   );
 
+/** The visible buttons whose text does not fit inside them. */
+const clippedButtons = (scope: Locator) =>
+  scope
+    .locator("button")
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => button.clientWidth > 0 && button.scrollWidth > button.clientWidth)
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+    );
+
 test.describe("the design system gallery", () => {
   test("shows every shared component and every state of the domain model", async ({ page }) => {
     await openGallery(page);
@@ -135,6 +145,7 @@ test.describe("the design system gallery", () => {
       await openGallery(page);
 
       expect(await smallTargets(page.locator("body"))).toStrictEqual([]);
+      expect(await clippedButtons(page.locator("body"))).toStrictEqual([]);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
