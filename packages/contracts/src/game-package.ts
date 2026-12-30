@@ -1,4 +1,4 @@
-import { findRuleset, maxYardLine } from "@stats/domain";
+import { findRuleset, maxYardLine, playingPositions } from "@stats/domain";
 import type { GameSetup, TeamSide } from "@stats/domain";
 import { z } from "zod";
 import { addContractIssue, toContractResult } from "./contract-result";
@@ -36,6 +36,7 @@ const rosterSchema = z.strictObject({
       playerId: z.string(),
       jerseyNumber: wholeNumber.min(0).max(99),
       displayName: z.string().exactOptional(),
+      playingPosition: z.enum(playingPositions).exactOptional(),
     }),
   ),
 });
