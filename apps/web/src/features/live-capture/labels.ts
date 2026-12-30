@@ -187,3 +187,12 @@ export const situationBarLabels = {
   editSituation: "Edit situation",
   editPeriod: "Edit period",
 } as const;
+
+export const actionPadLabels = {
+  plays: "Plays",
+  rush: "Rush",
+  complete: "Complete",
+  incomplete: "Incomplete",
+  more: "More",
+  back: "Back",
+} as const;
