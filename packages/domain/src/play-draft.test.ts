@@ -286,6 +286,105 @@ describe("validatePlayDraft", () => {
     });
   });
 
+  describe("observed context", () => {
+    const rush = { family: "rush", period: 1, ballCarrier: runningBack, yards: 4 } as const;
+    const complete = {
+      possession: "home",
+      down: 2,
+      distance: 7,
+      ballPosition: { side: "opponent", yardLine: 30 },
+    } as const;
+
+    it("accepts a complete context on the field", () => {
+      expect(validate({ ...rush, observedContext: complete })).toStrictEqual([]);
+      expect(
+        validate({
+          ...rush,
+          observedContext: { ...complete, distance: "goal", ballPosition: { side: "midfield" } },
+        }),
+      ).toStrictEqual([]);
+    });
+
+    it("requires every value of a partial context", () => {
+      expect(
+        validate({ ...rush, observedContext: { possession: "away", distance: 10 } }),
+      ).toStrictEqual([
+        { code: "required", field: "observedContext.down" },
+        { code: "required", field: "observedContext.ballPosition" },
+      ]);
+      expect(validate({ ...rush, observedContext: {} })).toStrictEqual([
+        { code: "required", field: "observedContext.possession" },
+        { code: "required", field: "observedContext.down" },
+        { code: "required", field: "observedContext.distance" },
+        { code: "required", field: "observedContext.ballPosition" },
+      ]);
+    });
+
+    it("keeps the ball position inside its half of the field", () => {
+      expect(
+        validate({
+          ...rush,
+          observedContext: { ...complete, ballPosition: { side: "own", yardLine: 25.5 } },
+        }),
+      ).toStrictEqual([{ code: "not_integer", field: "observedContext.ballPosition.yardLine" }]);
+      for (const yardLine of [0, 50]) {
+        expect(
+          validate({
+            ...rush,
+            observedContext: { ...complete, ballPosition: { side: "own", yardLine } },
+          }),
+        ).toStrictEqual([{ code: "out_of_range", field: "observedContext.ballPosition.yardLine" }]);
+      }
+      expect(
+        validate(
+          {
+            ...rush,
+            observedContext: { ...complete, ballPosition: { side: "opponent", yardLine: 40 } },
+          },
+          80,
+        ),
+      ).toStrictEqual([{ code: "out_of_range", field: "observedContext.ballPosition.yardLine" }]);
+    });
+
+    it("keeps the line to gain short of the goal line", () => {
+      expect(validate({ ...rush, observedContext: { ...complete, distance: 2.5 } })).toStrictEqual([
+        { code: "not_integer", field: "observedContext.distance" },
+      ]);
+      expect(validate({ ...rush, observedContext: { ...complete, distance: 0 } })).toStrictEqual([
+        { code: "out_of_range", field: "observedContext.distance" },
+      ]);
+      expect(
+        validate({
+          ...rush,
+          observedContext: {
+            ...complete,
+            distance: 10,
+            ballPosition: { side: "opponent", yardLine: 5 },
+          },
+        }),
+      ).toStrictEqual([{ code: "out_of_range", field: "observedContext.distance" }]);
+      expect(
+        validate({
+          ...rush,
+          observedContext: {
+            ...complete,
+            distance: 4,
+            ballPosition: { side: "opponent", yardLine: 5 },
+          },
+        }),
+      ).toStrictEqual([]);
+    });
+
+    it("rejects the draft with the context issues", () => {
+      expect(
+        create({ ...rush, observedContext: { possession: "away", down: 1, distance: 10 } }),
+      ).toStrictEqual({
+        ok: false,
+        issues: [{ code: "required", field: "observedContext.ballPosition" }],
+      });
+    });
+  });
+
   describe("several problems", () => {
     const broken = {
       family: "rush",
@@ -475,6 +574,34 @@ describe("createPlayObservation", () => {
           clockSeconds: 0,
           note: "Wildcat",
           segments: [{ kind: "rush", ballCarrier: runningBack, yards: 1 }],
+        },
+      });
+    });
+
+    it("copies a complete observed context", () => {
+      const observedContext = {
+        possession: "away",
+        down: 1,
+        distance: 10,
+        ballPosition: { side: "own", yardLine: 25 },
+      } as const;
+
+      expect(
+        create({
+          family: "pass",
+          period: 3,
+          outcome: "incomplete",
+          passer: quarterback,
+          observedContext,
+        }),
+      ).toStrictEqual({
+        ok: true,
+        observation: {
+          family: "pass",
+          outcome: "incomplete",
+          period: 3,
+          observedContext,
+          segments: [{ kind: "incompletion", passer: quarterback }],
         },
       });
     });

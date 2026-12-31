@@ -230,3 +230,154 @@ describe("CaptureService corrections and revision history", () => {
     expect(JSON.parse(JSON.stringify(histories[0]))).toStrictEqual(histories[0]);
   });
 });
+
+describe("CaptureService observed context", () => {
+  const awayRush = (yards: number, observedContext?: PlayDraft["observedContext"]): PlayDraft => ({
+    family: "rush",
+    period: 1,
+    ballCarrier: { kind: "identified", playerId: "away-1" },
+    yards,
+    ...(observedContext === undefined ? {} : { observedContext }),
+  });
+
+  it("continues from a complete context after a touchdown", async () => {
+    const service = createService();
+    expect(await service.savePlay(rushDraft(75))).toStrictEqual({ ok: true });
+    expect((await service.getProjection()).situation).toBeNull();
+
+    expect(
+      await service.savePlay(
+        awayRush(5, {
+          possession: "away",
+          down: 1,
+          distance: 10,
+          ballPosition: { side: "own", yardLine: 25 },
+        }),
+      ),
+    ).toStrictEqual({ ok: true });
+
+    const projection = await service.getProjection();
+    expect(projection.situation).toMatchObject({
+      possession: "away",
+      down: 2,
+      ballPosition: { side: "own", yardLine: 30 },
+    });
+    expect(projection.teamStats.away.rushing).toStrictEqual({ attempts: 1, yards: 5 });
+    expect(projection.issues.map(({ code }) => code)).not.toContain("inconsistent_consequence");
+  });
+
+  it("reports a contradiction without rewriting the observed context", async () => {
+    const service = createService();
+    await saveRush(service);
+    const observedContext = {
+      possession: "home",
+      down: 3,
+      distance: 2,
+      ballPosition: { side: "own", yardLine: 33 },
+    } as const;
+
+    expect(await service.savePlay({ ...rushDraft(1), observedContext })).toStrictEqual({
+      ok: true,
+    });
+
+    const plays = await service.listPlays();
+    const contradicted = plays[1];
+    expect(contradicted?.observation.observedContext).toStrictEqual(observedContext);
+    const projection = await service.getProjection();
+    expect(projection.issues).toContainEqual({
+      code: "inconsistent_consequence",
+      playId: contradicted?.playId,
+    });
+    expect(projection.situation).toMatchObject({
+      possession: "home",
+      down: 4,
+      ballPosition: { side: "own", yardLine: 34 },
+    });
+  });
+
+  it("rejects a partial context without saving the play", async () => {
+    const service = createService();
+
+    expect(
+      await service.savePlay({ ...rushDraft(4), observedContext: { possession: "away" } }),
+    ).toStrictEqual({
+      ok: false,
+      issues: [
+        { code: "required", field: "observedContext.down" },
+        { code: "required", field: "observedContext.distance" },
+        { code: "required", field: "observedContext.ballPosition" },
+      ],
+    });
+    expect(await service.listPlays()).toStrictEqual([]);
+  });
+
+  it("keeps calculating from the previous play without a context", async () => {
+    const service = createService();
+    await saveRush(service);
+    await service.savePlay(rushDraft(4));
+
+    const projection = await service.getProjection();
+    expect(projection.situation).toMatchObject({
+      possession: "home",
+      down: 1,
+      ballPosition: { side: "own", yardLine: 35 },
+    });
+    expect(projection.issues).toStrictEqual([]);
+  });
+});
+
+describe("CaptureService corrections with an observed context", () => {
+  const recorded = {
+    possession: "home",
+    down: 1,
+    distance: 10,
+    ballPosition: { side: "own", yardLine: 25 },
+  } as const;
+
+  const saveWithContext = async (service: CaptureService) => {
+    expect(await service.savePlay({ ...rushDraft(6), observedContext: recorded })).toStrictEqual({
+      ok: true,
+    });
+    const [play] = await service.listPlays();
+    if (play === undefined) {
+      throw new Error("Expected the saved rush in the current plays");
+    }
+    return play;
+  };
+
+  it("keeps the recorded context when the correction carries none", async () => {
+    const service = createService();
+    const { playId } = await saveWithContext(service);
+
+    expect(await service.correctPlay(playId, rushDraft(9), "Wrong yardage")).toStrictEqual({
+      ok: true,
+    });
+
+    const [corrected] = await service.listPlays();
+    expect(corrected?.revision).toBe(2);
+    expect(corrected?.observation.observedContext).toStrictEqual(recorded);
+  });
+
+  it("uses the context the correction carries", async () => {
+    const service = createService();
+    const { playId } = await saveWithContext(service);
+    const corrected = {
+      possession: "home",
+      down: 2,
+      distance: 3,
+      ballPosition: { side: "own", yardLine: 32 },
+    } as const;
+
+    expect(
+      await service.correctPlay(
+        playId,
+        { ...rushDraft(9), observedContext: corrected },
+        "Wrong spot",
+      ),
+    ).toStrictEqual({ ok: true });
+
+    const [play] = await service.listPlays();
+    expect(play?.revision).toBe(2);
+    expect(play?.observation.observedContext).toStrictEqual(corrected);
+  });
+});

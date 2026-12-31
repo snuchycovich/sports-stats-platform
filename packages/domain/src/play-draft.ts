@@ -1,10 +1,13 @@
 import type { PlayObservation } from "./play-observation";
 import type { PlayerAttribution } from "./player-attribution";
+import type { FieldPosition } from "./game-setup";
+import type { ObservedContext } from "./situation";
 
 type DraftContext = {
   readonly period: number;
   readonly clockSeconds?: number;
   readonly note?: string;
+  readonly observedContext?: ObservedContext;
 };
 
 type RushDraft = DraftContext & {
@@ -40,7 +43,9 @@ export type DraftField =
   | "kneelDown"
   | "spike"
   | AttributionField
-  | `${AttributionField}.observedJersey`;
+  | `${AttributionField}.observedJersey`
+  | `observedContext.${keyof ObservedContext}`
+  | "observedContext.ballPosition.yardLine";
 
 /** See docs/technical/prototype-football-profile.md, "Required attribution". */
 export type DraftIssue = {
@@ -101,6 +106,66 @@ const contextIssues = (draft: PlayDraft): readonly DraftIssue[] => [
   ...integerIssues("clockSeconds", draft.clockSeconds, 0),
 ];
 
+const observedFields = ["possession", "down", "distance", "ballPosition"] as const;
+
+/** Yards from the possessing team's own goal line; drafts know only the field length. */
+const yardsFromOwnGoal = (position: FieldPosition, fieldLength: number): number => {
+  switch (position.side) {
+    case "own":
+      return position.yardLine;
+    case "midfield":
+      return fieldLength / 2;
+    case "opponent":
+      return fieldLength - position.yardLine;
+  }
+};
+
+const ballPositionIssues = (
+  position: FieldPosition | undefined,
+  fieldLength: number,
+): readonly DraftIssue[] =>
+  position === undefined || position.side === "midfield"
+    ? []
+    : integerIssues(
+        "observedContext.ballPosition.yardLine",
+        position.yardLine,
+        1,
+        fieldLength / 2 - 1,
+      );
+
+const distanceIssues = (
+  { distance, ballPosition }: ObservedContext,
+  fieldLength: number,
+): readonly DraftIssue[] => {
+  if (distance === undefined || distance === "goal") {
+    return [];
+  }
+  const issues = integerIssues("observedContext.distance", distance, 1);
+  if (issues.length > 0 || ballPosition === undefined) {
+    return issues;
+  }
+  return yardsFromOwnGoal(ballPosition, fieldLength) + distance < fieldLength
+    ? []
+    : [{ code: "out_of_range", field: "observedContext.distance" }];
+};
+
+const observedContextIssues = (
+  observed: ObservedContext | undefined,
+  fieldLength: number,
+): readonly DraftIssue[] => {
+  if (observed === undefined) {
+    return [];
+  }
+  const positionIssues = ballPositionIssues(observed.ballPosition, fieldLength);
+  return [
+    ...observedFields.flatMap((key) =>
+      required(`observedContext.${key}`, observed[key] !== undefined),
+    ),
+    ...(positionIssues.length > 0 ? [] : distanceIssues(observed, fieldLength)),
+    ...positionIssues,
+  ];
+};
+
 const rushIssues = (draft: RushDraft, fieldLength: number): readonly DraftIssue[] => [
   ...required("ballCarrier", draft.ballCarrier !== undefined || draft.kneelDown === true),
   ...attributionIssues("ballCarrier", draft.ballCarrier),
@@ -142,14 +207,18 @@ const passIssues = (draft: PassDraft, fieldLength: number): readonly DraftIssue[
 
 /**
  * Reports every problem of a capture draft, in field order, without checking the roster.
- * Yards are whole numbers from −(field length − 1) to field length − 1.
- * See docs/adr/ADR-002-segmented-play-observation.md, decision 2, and docs/field-capture.md, "Live Capture".
+ * Yards are whole numbers from −(field length − 1) to field length − 1. An observed context must
+ * carry possession, down, distance, and ball position together, with the ball inside its half of
+ * the field and a numeric line to gain short of the goal line.
+ * See docs/adr/ADR-002-segmented-play-observation.md, decision 2, docs/field-capture.md, "Live Capture",
+ * and docs/technical/domain-model.md, "Ordered log and revisions".
  */
 export const validatePlayDraft = (
   draft: PlayDraft,
   { fieldLength }: DraftValidationOptions,
 ): readonly DraftIssue[] => [
   ...contextIssues(draft),
+  ...observedContextIssues(draft.observedContext, fieldLength),
   ...(draft.family === "rush" ? rushIssues(draft, fieldLength) : passIssues(draft, fieldLength)),
 ];
 
@@ -168,6 +237,7 @@ const observationContext = (draft: PlayDraft) => ({
   period: draft.period,
   ...(draft.clockSeconds === undefined ? {} : { clockSeconds: draft.clockSeconds }),
   ...(draft.note === undefined ? {} : { note: draft.note }),
+  ...(draft.observedContext === undefined ? {} : { observedContext: draft.observedContext }),
 });
 
 const rushObservation = (draft: RushDraft): CreatePlayObservationResult => {

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { CaptureService } from "./capture-service";
 import { openCaptureStore } from "./dexie-capture-service";
 import type { CaptureStore } from "./dexie-capture-service";
+import { playRequestOf } from "./sync/play-request";
 
 const deepFreeze = <T>(value: T): T => {
   if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
@@ -170,6 +171,53 @@ describe("Dexie capture store", () => {
       expect(parseCaptureCommand(command)).toStrictEqual({ ok: true, value: command });
     }
     expect(JSON.parse(JSON.stringify(commands))).toStrictEqual(commands);
+  });
+
+  it("keeps an observed context through a correction, a reload, and the sync requests", async () => {
+    const observedContext = {
+      possession: "away",
+      down: 1,
+      distance: 10,
+      ballPosition: { side: "own", yardLine: 25 },
+    } as const;
+    const databaseName = newDatabaseName();
+    const deps = newDeps();
+    const store = await open(databaseName, deps);
+    await store.prepareGame(gamePackage);
+    const service = await serviceOf(store);
+
+    expect(await service.savePlay(deepFreeze({ ...rushDraft(6), observedContext }))).toStrictEqual({
+      ok: true,
+    });
+    const [saved] = await service.listPlays();
+    expect(
+      await service.correctPlay(saved?.playId ?? "", rushDraft(9), "Wrong yardage"),
+    ).toStrictEqual({ ok: true });
+    store.close();
+
+    const reopened = await open(databaseName, deps);
+    const restored = await serviceOf(reopened);
+    const [current] = await restored.listPlays();
+    expect(current?.revision).toBe(2);
+    expect(current?.observation.observedContext).toStrictEqual(observedContext);
+    const history = await restored.listRevisions(saved?.playId ?? "");
+    expect(history.map((revision) => revision.observation.observedContext)).toStrictEqual([
+      observedContext,
+      observedContext,
+    ]);
+
+    const commands = await reopened.listPendingCommands(gameId);
+    expect(commands.map(({ commandType }) => commandType)).toStrictEqual([
+      "save_play",
+      "correct_play",
+    ]);
+    for (const command of commands) {
+      expect(parseCaptureCommand(command)).toStrictEqual({ ok: true, value: command });
+      expect(command.payload.play.observation.observedContext).toStrictEqual(observedContext);
+      const body = JSON.parse(playRequestOf(command, 1).body);
+      const sent = "play" in body ? body.play : body;
+      expect(sent.observation.observedContext).toStrictEqual(observedContext);
+    }
   });
 
   it("continues the play and command sequences after reopening", async () => {

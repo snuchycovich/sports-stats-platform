@@ -157,7 +157,11 @@ export const ReadyGame = ({
 
   const { output, plays } = snapshot;
   const { situation } = output;
-  const possession = situation?.possession ?? game.setup.startingContext.possession;
+  // An unknown situation keeps the possession the operator last observed.
+  const possession =
+    situation?.possession ??
+    plays.at(-1)?.observation.observedContext?.possession ??
+    game.setup.startingContext.possession;
   const reviewedIndex = plays.findIndex((play) => play.playId === review?.playId);
   const reviewed = plays[reviewedIndex];
   return (
