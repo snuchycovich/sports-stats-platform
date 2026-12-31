@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInMemoryCaptureService } from "./capture-service";
 import type { CaptureService } from "./capture-service";
 import type { LoadedGame } from "./game-package/load-game";
-import { labels, statsLabels } from "./labels";
+import { labels, rushLabels, statsLabels } from "./labels";
 import { LiveCaptureScreen } from "./LiveCaptureScreen";
 
 const deepFreeze = <T,>(value: T): T => {
@@ -1458,5 +1458,57 @@ describe("LiveCaptureScreen review and correction", () => {
       expect(await service.listRevisions(laterAfter?.playId ?? "")).toHaveLength(1);
       expect(recentRows()[1]).toContain("3 yards");
     });
+  });
+});
+
+describe("LiveCaptureScreen roster for the next play", () => {
+  it("offers the roster of the last observed possession when the situation is unknown", async () => {
+    const service = createInMemoryCaptureService(referenceGameSetup, PROTOTYPE_RULESET);
+    expect(
+      await service.savePlay({
+        family: "rush",
+        period: 1,
+        ballCarrier: { kind: "identified", playerId: "home-22" },
+        yards: 75,
+      }),
+    ).toStrictEqual({ ok: true });
+    expect(
+      await service.savePlay({
+        family: "rush",
+        period: 1,
+        ballCarrier: { kind: "identified", playerId: "away-1" },
+        yards: 75,
+        observedContext: {
+          possession: "away",
+          down: 1,
+          distance: 10,
+          ballPosition: { side: "own", yardLine: 25 },
+        },
+      }),
+    ).toStrictEqual({ ok: true });
+    expect((await service.getProjection()).situation).toBeNull();
+
+    const restored: LoadedGame = { ...ready, output: await service.getProjection() };
+
+    render(
+      <LiveCaptureScreen
+        game={restored}
+        captureService={service}
+        initialPlays={await service.listPlays()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Rush" }));
+
+    const carrier = screen.getByRole("combobox", { name: "Ball carrier" });
+    expect(
+      within(carrier)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toStrictEqual([
+      rushLabels.noCarrier,
+      ...referenceGameSetup.rosters.away.entries.map((entry) =>
+        rushLabels.player(entry.jerseyNumber, entry.displayName),
+      ),
+    ]);
   });
 });

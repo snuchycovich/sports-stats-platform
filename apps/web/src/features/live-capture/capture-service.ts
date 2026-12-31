@@ -39,12 +39,15 @@ export const newPlayRevision = (
   observation,
 });
 
-/** The next revision of a play; a recorded observed context carries over to it. */
+/**
+ * The next revision of a play; the recorded observed context carries over unless the correction
+ * observes its own.
+ */
 export const correctedRevision = (
   play: PlayRevision,
   observation: PlayRevision["observation"],
 ): PlayRevision => {
-  const { observedContext } = play.observation;
+  const observedContext = observation.observedContext ?? play.observation.observedContext;
   return {
     ...play,
     revision: play.revision + 1,
