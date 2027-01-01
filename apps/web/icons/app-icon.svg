@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Placeholder application icon: the white outline of an American football with rounded tips,
+       tilted along the rise of three bars drawn inside it. The mark stays inside the central circle of radius 40%
+       so it survives maskable cropping. -->
+  <rect width="512" height="512" fill="#0f172a"/>
+  <g transform="translate(256 256) rotate(-35)" fill="none" stroke="#ffffff" stroke-linecap="round">
+    <path d="M -190 0 C -190 -22 -120 -105 0 -105 C 120 -105 190 -22 190 0 C 190 22 120 105 0 105 C -120 105 -190 22 -190 0 Z" stroke-width="14" stroke-linejoin="round"/>
+  </g>
+  <rect x="166" y="256" width="38" height="60" rx="6" fill="#ffffff"/>
+  <rect x="220" y="208" width="38" height="108" rx="6" fill="#ffffff"/>
+  <rect x="274" y="160" width="38" height="156" rx="6" fill="#60a5fa"/>
+</svg>
