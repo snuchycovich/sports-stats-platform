@@ -87,3 +87,53 @@ test.describe("the web app manifest", () => {
     expect(errors).toStrictEqual([]);
   });
 });
+
+const CONTROLLED_TIMEOUT_MS = 10_000;
+
+const expectControlledByServiceWorker = async (page: Page): Promise<void> => {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => "serviceWorker" in navigator && navigator.serviceWorker.controller !== null,
+        ),
+      {
+        message: "the page should be controlled by a service worker",
+        timeout: CONTROLLED_TIMEOUT_MS,
+      },
+    )
+    .toBe(true);
+};
+
+/** Fetches a URL from the page, bypassing the HTTP cache so only the service worker can answer. */
+const offlineStatusOf = (page: Page, url: string): Promise<number> =>
+  page.evaluate(
+    (source) =>
+      fetch(source, { cache: "no-store" }).then(
+        (response) => response.status,
+        () => 0,
+      ),
+    url,
+  );
+
+test.describe("the installed application offline", () => {
+  test("serves the manifest and its icons and starts from the start URL", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
+    const { url, manifest } = await readManifest(page);
+    const iconUrls = (manifest.icons ?? []).map((icon) => new URL(icon.src, url).href);
+    const startUrl = new URL(String(manifest["start_url"]), url).href;
+    await expectControlledByServiceWorker(page);
+
+    await context.setOffline(true);
+
+    for (const resource of [url, ...iconUrls]) {
+      expect(await offlineStatusOf(page, resource), resource).toBe(200);
+    }
+    await page.goto(startUrl);
+    await expect(page.getByRole("heading", { level: 1, name: "Live capture" })).toBeVisible();
+  });
+});
